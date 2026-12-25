@@ -79,7 +79,7 @@ html[data-skin="glass"] :is(.s-pop, .float-card) {
   border-radius: 21px;
 }
 html[data-skin="glass"] .s-side { padding: 14px 11px; }
-html[data-skin="glass"] .s-nav { height: 38px; padding: 0 13px; font-weight: 550; }
+html[data-skin="glass"] .s-nav { height: 38px; padding: 0 13px; font-weight: 550; transition-property: color; }
 html[data-skin="glass"] .s-nav.on::before { display: none; }
 html[data-skin="glass"] .s-nav.on svg { color: #fff; }
 html[data-skin="glass"] .s-nav.on,
@@ -144,7 +144,6 @@ html[data-skin="glass"] .home-pick {
   box-shadow: inset 0 1px 0 #ffffff28;
   border-radius: 17px;
 }
-html[data-skin="glass"] .home-pick:hover { background-color: var(--s-hover); }
 html[data-skin="glass"] .home-picks { gap: 12px; }
 html[data-skin="glass"] .s-sect { margin-block: 24px 10px; }
 html[data-skin="glass"] .settings-card { border-radius: var(--r); }
@@ -181,6 +180,27 @@ html[data-skin="glass"].lite :is(.s-glass, .settings-card, .panel, .s-pop, .floa
   }
 }
 
+/* The fill and its outline must follow the same curve, including in the idle state. */
+html[data-skin="glass"] :is(.sketch, .paper-fill).rounded-md:not(.float-card) { border-radius: var(--r2); }
+html[data-skin="glass"] .sketch.rounded-md::after,
+html[data-skin="glass"] .paper-fill.rounded-md > .card-frame { border-radius: inherit; }
+html[data-skin="glass"] button.sketch.rounded-md { rotate: none; }
+
+/* While the lens travels, don't paint a second, stationary hover or selection under it. */
+html[data-skin="glass"] .s-side:has(.s-nav:hover) .s-nav.on,
+html[data-skin="glass"] :is(.s-nav, .s-ib, .s-pin, .s-qi, .s-opt, .catalog-action, .s-seg button, .s-dock button):hover,
+html[data-skin="glass"] [role="menu"].float-card button:hover,
+html[data-skin="glass"] button.paper-fill.rounded-md:hover,
+html[data-skin="glass"] .s-btn:not(.pri, .danger):hover {
+  background: transparent;
+  box-shadow: none;
+  transition-property: color;
+}
+html[data-skin="glass"] .s-side:has(.s-nav:hover) .s-nav.on:not(:hover) { color: var(--accent); }
+html[data-skin="glass"] button.sketch.paper-fill.rounded-md:hover::after { content: none; }
+html[data-skin="glass"] button.paper-fill.rounded-md:hover > .card-frame,
+html[data-skin="glass"] .s-btn:not(.pri, .danger):hover { border-color: transparent; }
+
 /* A single transparent highlight floats over the controls without intercepting input. */
 .glass-drop {
   position: fixed;
@@ -189,7 +209,7 @@ html[data-skin="glass"].lite :is(.s-glass, .settings-card, .panel, .s-pop, .floa
   box-sizing: border-box;
   z-index: 9999;
   opacity: 0;
-  border: 1px solid #e8faff87;
+  overflow: hidden;
   border-radius: 999px;
   pointer-events: none;
   transition: opacity 115ms ease-out;
@@ -198,8 +218,8 @@ html[data-skin="glass"].lite :is(.s-glass, .settings-card, .panel, .s-pop, .floa
     radial-gradient(ellipse 75px 32px at var(--shine) var(--gleam), #afdeff22, transparent 90%),
     linear-gradient(155deg, #f8ffff3d, #f6fdff05 48%, #c3e1ff21 78%, #fff5);
   box-shadow:
-    inset 0 1px 1.5px #fff9, inset 0 -2px 3px #f0ffff61, inset 2px 0 4px #d5faff47,
-    inset -2px 0 4px #b4baff35, 0 3px 8px #030e2438, 0 0 9px rgba(var(--accent-rgb), .14);
+    inset 0 2px 5px #ffffff57, inset 0 -2px 5px #f0ffff38, inset 2px 0 6px #d5faff30,
+    inset -2px 0 6px #b4baff27, 0 3px 8px #030e2426, 0 0 9px rgba(var(--accent-rgb), .1);
   backdrop-filter: saturate(1.45) brightness(1.12);
 }
 .glass-drop::before, .glass-drop::after {
@@ -233,7 +253,7 @@ html[data-skin="glass"] .s-vol::-webkit-slider-thumb {
   background: linear-gradient(150deg, white, #d0e7fd);
   box-shadow: 0 1px 4px #0005;
 }
-html.lite .glass-drop { backdrop-filter: none; box-shadow: inset 0 1px 2px #fff9; }
+html.lite .glass-drop { backdrop-filter: none; box-shadow: inset 0 1px 5px #fff5; }
 @media (prefers-reduced-motion: reduce) { .glass-drop { transition: none; } }
 @media (prefers-reduced-transparency: reduce) { .glass-drop { backdrop-filter: none; background: none; } }
 
