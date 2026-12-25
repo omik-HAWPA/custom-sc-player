@@ -1,0 +1,22 @@
+import { createHash } from "node:crypto";
+import { createReadStream, readFileSync, statSync } from "node:fs";
+import { strict as assert } from "node:assert";
+import { load } from "js-yaml";
+
+const { version, build } = JSON.parse(readFileSync("package.json", "utf8"));
+const installer = "custom-sc-player-setup-" + version + "-x64.exe";
+const file = "dist/" + installer;
+const info = load(readFileSync("dist/latest.yml", "utf8"));
+const channel = load(readFileSync("dist/win-unpacked/resources/app-update.yml", "utf8"));
+for (const key of ["owner", "repo", "provider"]) assert.equal(channel[key], build.publish[key]);
+assert.equal(info.version, version);
+assert.equal(info.path, installer);
+assert.equal(info.files[0].url, installer);
+assert.equal(info.files[0].size, statSync(file).size);
+assert.ok(statSync(file + ".blockmap").size > 0);
+const hash = createHash("sha512");
+for await (const chunk of createReadStream(file)) hash.update(chunk);
+const digest = hash.digest("base64");
+assert.equal(info.sha512, digest);
+assert.equal(info.files[0].sha512, digest);
+console.log("Verified", channel.owner + "/" + channel.repo, installer, "and latest.yml");

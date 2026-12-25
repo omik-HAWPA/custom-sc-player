@@ -1,0 +1,74 @@
+/* Compact source selector in the title bar. The menu sits in the native top layer. */
+.s-tb .s-search { padding-right: 5px; width: min(474px, 40vw); gap: 7px; }
+.s-search > svg, .s-search kbd { flex-shrink: 0; }
+.catalog-picker, .catalog-action, .catalog-heading h2 {
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.catalog-picker {
+  anchor-name: --catalog-trigger;
+  height: 24px; padding: 0 11px; border-radius: 20px; font-size: 12px;
+  color: var(--text); white-space: nowrap; flex-shrink: 0; background: var(--s-hover);
+}
+.catalog-picker > span { width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-1px) rotate(45deg); }
+[data-catalog="all"] { --service: var(--accent, #b9c9fa); }
+[data-catalog="youtube"] { --service: #ff6267; }
+[data-catalog="spotify"] { --service: #55df81; }
+[data-catalog="soundcloud"] { --service: #ff8e4b; }
+[data-catalog="apple"] { --service: #ff81a2; }
+.catalog-picker i, .catalog-options i, .catalog-heading i {
+  display: inline-block; flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--service);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--service) 25%, transparent);
+}
+.catalog-options {
+  position-anchor: --catalog-trigger;
+  inset: auto; margin: 0; top: 47px; left: min(50vw, 494px);
+  top: calc(anchor(bottom) + 10px); left: calc(anchor(right) - 198px);
+  color: var(--text); width: 198px; -webkit-app-region: no-drag;
+}
+.catalog-options .s-lbl { padding: 5px 10px 8px; }
+.catalog-options button[aria-pressed=true] { background: var(--s-sel); }
+.catalog-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 22px; }
+.catalog-card {
+  display: flex; flex-direction: column; min-width: 0; padding: 12px;
+  border: 1px solid var(--s-line); border-radius: var(--r); background: var(--glass);
+}
+html[data-skin="glass"] .catalog-card { background: var(--lens), var(--glass); box-shadow: var(--glint); }
+html[data-skin="glass"]:not(.lite) .catalog-card { backdrop-filter: blur(var(--pblur)) saturate(1.3); }
+.catalog-heading, .catalog-foot { display: flex; align-items: center; justify-content: space-between; gap: 5px; flex-wrap: wrap; }
+.catalog-heading { margin: 0 0 8px 6px; }
+.catalog-heading h2 { font-size: 14px; font-weight: 650; color: var(--text); }
+.catalog-action { color: var(--muted); font-size: 12px; padding: 5px 7px; border-radius: 999px; }
+.catalog-action:hover { color: var(--text); background: var(--s-hover); }
+.catalog-card p, .catalog-hint { color: var(--muted); font-size: 13px; line-height: 1.5; margin: 2px 6px 12px; }
+.catalog-hint { margin-left: 0; }
+.catalog-track {
+  display: flex; width: 100%; align-items: center; gap: 10px; text-align: left;
+  border-radius: 14px; padding: 7px; font-size: 12px; color: var(--text);
+}
+.catalog-track strong { font-weight: 600; font-size: 13px; }
+html[data-skin="studio"] .catalog-track:hover { background: var(--s-hover); }
+.catalog-single .catalog-track { font-size: 13px; padding: 9px 10px; }
+.catalog-single .catalog-track strong { font-size: 15px; }
+.catalog-foot { margin-top: auto; padding-top: 8px; }
+.catalog-spotify { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 6px; }
+.catalog-spotify .s-btn { font-size: 12px; height: 30px; padding-inline: 12px; }
+.catalog-choose {
+  position: fixed; inset: 0; margin: auto; width: min(460px, 85vw); max-height: 65vh; overflow-y: auto;
+  border-radius: var(--r); border: 1px solid var(--s-line); color: var(--text); background: rgba(var(--glass-rgb), .97);
+  box-shadow: 0 15px 70px #0006;
+}
+.catalog-choose::backdrop { background: #02040b85; }
+.catalog-choose > div { padding: 16px; }
+.catalog-choose p { color: var(--muted); font-size: 13px; margin: 4px 6px 12px; }
+.catalog-choose .catalog-track { font-size: 13px; padding: 10px 8px; }
+@container (max-width: 850px) {
+  .catalog-grid { gap: 8px; }
+  .catalog-card { padding: 9px; }
+  .catalog-heading h2 { font-size: 13px; }
+}
+@container (max-width: 640px) { .catalog-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (width < 1100px) {
+  .s-tb .s-search { min-width: 180px; width: min(375px, 39vw); }
+  .s-search kbd { display: none; }
+  .catalog-picker { padding-inline: 8px; font-size: 11.5px; }
+}
