@@ -1,0 +1,73 @@
+name: Windows release
+on:
+  push:
+    branches: [main]
+    paths: [release-version.txt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check release version and repository
+        id: version
+        shell: pwsh
+        run: |
+          $v = (Get-Content release-version.txt -Raw).Trim()
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $feed = $pkg.build.publish
+          if ($v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or $pkg.version -ne $v) { throw "Version mismatch" }
+          if ("$($feed.owner)/$($feed.repo)" -ne $env:GITHUB_REPOSITORY) { throw "Wrong update channel" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run pack:windows
+      - run: node scripts/verify-windows-release.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          if-no-files-found: error
+          path: |
+            dist/custom-sc-player-setup-*-x64.exe
+            dist/custom-sc-player-setup-*-x64.exe.blockmap
+            dist/latest.yml
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+      - name: Publish the tested installer and updater metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          file="custom-sc-player-setup-${VERSION}-x64.exe"
+          gh release create "v${VERSION}" "$file" "$file.blockmap" latest.yml \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Custom SC Player v${VERSION}" --latest \
+            --notes "Windows x64. Для установки скачайте $file. Файлы latest.yml и .blockmap нужны плееру для обновлений. Установщик без цифровой подписи. Основано на waterlilo/sc-player, GPL-3.0-only."
