@@ -220,6 +220,7 @@ export default function StudioSidebar() {
       <Nav section="playlists" route={{ name: "playlists" }} icon="list" count={user?.playlistCount}>
         {t.playlists}
       </Nav>
+      <Nav section="top" route={{ name: "top" }} icon="wave">{t.myTop}</Nav>
       <MoreSections />
       <div className="s-sect s-lbl">
         {t.pinned}

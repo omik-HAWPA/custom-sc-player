@@ -19,7 +19,8 @@ export interface EngineEvents {
   paused(): void;
   ended(): void;
   duration(seconds: number): void;
-  time(seconds: number): void;
+  time(seconds: number, running: boolean): void;
+  seeking(): void;
   error(code: ErrorCode): void;
   /** the next track to crossfade into (and whose stream to play: a substitute upload's id), or null */
   peekNext(): { track: Track; streamId: number } | null;
@@ -109,12 +110,13 @@ class Deck {
       sleepSoon();
     });
     on("waiting", () => events?.loading());
+    on("seeking", () => events?.seeking());
     on("ended", () => events?.ended());
     on("durationchange", () => {
       if (Number.isFinite(this.audio.duration)) events?.duration(this.audio.duration);
     });
     on("timeupdate", () => {
-      events?.time(this.audio.currentTime);
+      events?.time(this.audio.currentTime, !this.audio.paused && !this.audio.seeking);
       maybeCrossfade();
     });
     this.audio.addEventListener("error", () => {

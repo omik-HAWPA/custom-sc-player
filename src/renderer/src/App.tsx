@@ -20,6 +20,7 @@ import InviteFloat from "@/components/room/Invites";
 import RoomSheet from "@/components/room/RoomSheet";
 import SkipNotice from "@/components/player/SkipNotice";
 import UpdateNotice from "@/components/UpdateNotice";
+import ReportNotice from "@/components/ReportNotice";
 import Feed from "@/screens/Feed";
 import Likes from "@/screens/Likes";
 import Playlist from "@/screens/Playlist";
@@ -34,6 +35,7 @@ import CheckDialog from "@/components/CheckDialog";
 import Dialog from "@/components/Dialog";
 import { useNav, type Route } from "@/state/nav";
 
+const Top = lazy(() => import("@/screens/Top"));
 const Settings = lazy(() => import("@/screens/Settings"));
 const Import = lazy(() => import("@/screens/Import"));
 const Workshop = lazy(() => import("@/screens/Workshop"));
@@ -58,6 +60,8 @@ function ScreenFor({ route }: { route: Route }) {
       return <Profile userId={route.userId} />;
     case "history":
       return <History />;
+    case "top":
+      return <Top />;
     case "local":
       return <Local />;
     case "search":
@@ -118,6 +122,7 @@ export default function App() {
       <InviteFloat />
       <SkipNotice />
       {!posing && <UpdateNotice />}
+      {!posing && !full && <ReportNotice />}
       <div className={`s-shell relative z-10${sideQueue ? " with-queue" : ""}${full ? " full-open" : ""}`}>
         <StudioTitleBar />
         <StudioSidebar />

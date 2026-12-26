@@ -6,6 +6,7 @@ import { getActivity, subscribeActivity } from "@/lib/activity";
 import { isHidden } from "@/lib/hidden";
 import { call } from "@/lib/sky";
 import { useSettings } from "./settings";
+import { interruptListen, resetListen, sampleListen } from "./listening";
 import { useUi } from "./ui";
 
 export type PlayerStatus = "idle" | "loading" | "playing" | "paused" | "error";
@@ -208,11 +209,13 @@ export function holdTrack(): () => void {
 /** bumped on every start: a substitute found late for a track that is no longer current is not played */
 let starts = 0;
 
-function start(index: number, opts: { autoplay?: boolean; startAt?: number } = {}) {
+function start(index: number, opts: { autoplay?: boolean; startAt?: number; resume?: boolean } = {}) {
   const track = get().queue[index];
   if (!track) return;
   const gen = ++starts;
   const autoplay = opts.autoplay ?? true;
+  if (opts.resume) interruptListen();
+  else resetListen();
   set({ index, error: null, duration: track.durationMs / 1000 });
   usePosition.setState({ position: opts.startAt ?? 0 });
   if (autoplay) remember(track);
@@ -388,15 +391,29 @@ function nextIndex(from: number, wrap: boolean) {
 let skipTimer = 0;
 
 engine.bindEngine({
-  loading: () => set({ status: "loading" }),
-  playing: () => set({ status: "playing", error: null }),
-  paused: () => set({ status: get().status === "error" ? "error" : "paused" }),
+  loading: () => {
+    interruptListen();
+    set({ status: "loading" });
+  },
+  playing: () => {
+    set({ status: "playing", error: null });
+    const track = currentTrack();
+    if (track) sampleListen(track, engine.currentTime(), get().duration);
+  },
+  paused: () => {
+    interruptListen();
+    set({ status: get().status === "error" ? "error" : "paused" });
+  },
+  seeking: interruptListen,
   duration: (d) => set({ duration: d }),
   // nobody sees the time while the window is hidden: no DOM updates then (they kept the GPU process busy)
-  time: (t) => {
+  time: (t, running) => {
+    const track = currentTrack();
+    if (running && track && get().status === "playing") sampleListen(track, t, get().duration);
     if (getActivity() !== "hidden") usePosition.setState({ position: t });
   },
   ended: () => {
+    resetListen();
     if (stopAtEnd) {
       // the sleep timer's "end of track"
       stopAtEnd = false;
@@ -450,6 +467,7 @@ engine.bindEngine({
     if (at < 0) at = queue.findIndex((t) => t.id === track.id);
     if (at < 0) return;
     starts++;
+    resetListen();
     const alt = needsSub(track) ? substituteFor(track) : null;
     set({ index: at, error: null, duration: (alt ?? track).durationMs / 1000 });
     usePosition.setState({ position: 0 });
@@ -656,7 +674,7 @@ export const player = {
   },
   retry() {
     const { index } = get();
-    if (index >= 0) start(index, { startAt: usePosition.getState().position });
+    if (index >= 0) start(index, { startAt: usePosition.getState().position, resume: true });
   },
   /** "Wrong version?": the next found upload for the current protected track, from the start. */
   /**

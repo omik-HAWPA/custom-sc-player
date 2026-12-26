@@ -10,6 +10,7 @@ export type Route =
   | { name: "track"; id: number }
   | { name: "profile"; userId: number }
   | { name: "history" }
+  | { name: "top" }
   | { name: "local" }
   | { name: "search" }
   | { name: "albums" }
@@ -23,7 +24,7 @@ export type Route =
   | { name: "import" };
 
 /** A sidebar entry: Home, Likes, Playlists, History, Search, or a saved profile ("profile:<id>"). */
-export type Section = "home" | "likes" | "feed" | "playlists" | "history" | "local" | "search" | "albums" | "stations" | "following" | "inbox" | "workshop" | "settings" | "moderation" | "signin" | `profile:${number}`;
+export type Section = "home" | "likes" | "feed" | "playlists" | "history" | "top" | "local" | "search" | "albums" | "stations" | "following" | "inbox" | "workshop" | "settings" | "moderation" | "signin" | `profile:${number}`;
 
 interface Entry {
   route: Route;
