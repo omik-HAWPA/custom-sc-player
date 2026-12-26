@@ -10,7 +10,6 @@ import { useSettings } from "@/state/settings";
 import { useSocial } from "@/state/social";
 import { useUi } from "@/state/ui";
 import CoverRing from "../player/CoverRing";
-import SleepTimer from "../player/SleepTimer";
 import Waveform from "../player/Waveform";
 import Icon, { type IconName } from "../ui/Icon";
 
@@ -216,7 +215,6 @@ export default function StudioPlayerBar() {
           }}
         />
         <Btn icon="queue" label={t.queue} on={sideQueue} onClick={toggleSideQueue} />
-        <SleepTimer />
         <Device />
         <Volume />
         <Btn icon="expand" label={t.fullPlayer} onClick={openFull} disabled={!track} />

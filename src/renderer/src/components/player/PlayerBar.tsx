@@ -16,7 +16,6 @@ import MarkerEdge from "../deco/MarkerEdge";
 import ExpandingTitle from "./ExpandingTitle";
 import Icon from "../ui/Icon";
 import Waveform from "./Waveform";
-import SleepTimer from "./SleepTimer";
 
 export function Time() {
   const position = usePosition((s) => s.position);
@@ -199,7 +198,6 @@ export default function PlayerBar() {
             {t.retry}
           </button>
         )}
-        <SleepTimer />
         {rooms && <IconButton icon="users" label={t.listenTogether} on={inRoom} aria-pressed={inRoom} onClick={() => (inRoom ? !queueOpen && toggleQueue() : useRoomSheet.setState({ open: true }))} />}
         <Volume />
         <IconButton icon="lyrics" label={t.lyrics} on={lyricsOpen} aria-pressed={lyricsOpen} onClick={toggleLyrics} />
