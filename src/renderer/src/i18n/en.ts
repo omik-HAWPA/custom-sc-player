@@ -514,6 +514,7 @@ export const en = {
   upNone: "You have the latest version.",
   upAvailable: (v: string) => `Version ${v} is available.`,
   upDownload: "Download and install",
+  upGet: "Download",
   upLater: "Later",
   upAutoRestart: "The player will install the update and restart after the download.",
   upInstalling: "Installing the update and restarting the player…",

@@ -19,7 +19,7 @@ import { applyQuality } from "@/lib/quality";
 import { call } from "@/lib/sky";
 import { useAuth } from "@/state/auth";
 import { initAudioPrefs } from "@/audio/prefs";
-import { initSystemBridge } from "@/lib/system";
+import { initSystemBridge, watchUpdates } from "@/lib/system";
 import { initListening } from "@/state/listening";
 import { initMediaSession } from "@/lib/media-session";
 import { initKeys } from "@/lib/keys";
@@ -39,6 +39,7 @@ import App from "./App";
 async function boot() {
   // macOS keeps its own window buttons at the top left: the title bars leave room for them (studio-shell.css)
   document.documentElement.dataset.platform = window.sky.platform;
+  watchUpdates();
   initActivity();
   watchLyricsSync();
   initRoom();

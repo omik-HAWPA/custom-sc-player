@@ -204,6 +204,7 @@ export default function StudioSidebar() {
   const status = useAuth((s) => s.status);
   const user = status?.mode === "session" ? status.user : null;
   const update = useSystem((s) => s.update);
+  const later = useSystem((s) => s.postponedVersion);
   const open = useNav((s) => s.open);
 
   return (
@@ -229,8 +230,11 @@ export default function StudioSidebar() {
         </button>
       </div>
       <Pinned />
-      {(update.state === "available" || update.state === "ready") && (
-        <button type="button" onClick={() => open("settings", { name: "settings" })} className="s-btn pri mx-1 mt-3">
+      {((update.state === "available" && later === update.version) || update.state === "ready") && (
+        <button type="button" onClick={() => {
+          if (update.state === "available") useSystem.setState({ postponedVersion: null });
+          else open("settings", { name: "settings" });
+        }} className="s-btn pri mx-1 mt-3">
           {t.updateBanner(shortVersion(update.version))}
         </button>
       )}

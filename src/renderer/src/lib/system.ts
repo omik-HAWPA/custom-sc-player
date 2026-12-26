@@ -5,10 +5,19 @@ import { player, usePlayer, usePosition } from "@/state/player";
 import { call, on } from "./sky";
 
 /** What main reports back: updates, global shortcuts that another app holds. */
-export const useSystem = create<{ update: UpdateStatus; hotkeysFailed: HotkeyAction[] }>(() => ({
+export const useSystem = create<{ update: UpdateStatus; postponedVersion: string | null; hotkeysFailed: HotkeyAction[] }>(() => ({
   update: { state: "idle" },
+  postponedVersion: null,
   hotkeysFailed: [],
 }));
+
+/** Listen before loading preferences so even a fast startup check reaches the first render. */
+export function watchUpdates() {
+  on("update:status", ({ remind, ...update }) => {
+    if (remind || update.state === "downloading") useSystem.setState({ update, postponedVersion: null });
+    else useSystem.setState({ update });
+  });
+}
 
 /**
  * The page's side of the tray, global shortcuts and notifications: commands from main drive the player, and main
@@ -21,7 +30,6 @@ export function initSystemBridge() {
     else player.prev();
   });
   on("hotkeys:failed", (failed) => useSystem.setState({ hotkeysFailed: failed }));
-  on("update:status", (update) => useSystem.setState({ update }));
 
   let last = "";
   let lastStart = 0;

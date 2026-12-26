@@ -519,7 +519,7 @@ export interface EventMap {
   "player:command": PlayerCommand;
   /** global hotkeys that could not be registered (taken by another app) */
   "hotkeys:failed": HotkeyAction[];
-  "update:status": UpdateStatus;
+  "update:status": UpdateStatus & { remind?: true };
   /** the messenger: new tracks, unread counts, friends — after every poll that brought something */
   "social:update": SocialUpdate;
   "sync:status": SyncStatus;

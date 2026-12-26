@@ -303,6 +303,38 @@ html[data-skin="glass"] .settings-card button[role="radio"][aria-checked=true] {
 .s-knob input::-moz-range-track { height: 3px; background: var(--s-faint); }
 .s-knob input::-moz-range-progress { height: 3px; background: var(--text); }
 
+/* The native modal keeps keyboard focus and the glass highlight inside the update prompt. */
+dialog.update-prompt {
+  inset: 0;
+  margin: auto;
+  width: min(408px, 90vw);
+  padding: 28px 26px 24px;
+  color: var(--text);
+  text-align: center;
+  -webkit-app-region: no-drag;
+}
+.update-prompt::backdrop { background: rgb(3 5 13 / 56%); }
+.update-icon {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  color: var(--text);
+  background: linear-gradient(150deg, color-mix(in srgb, var(--glow) 42%, transparent), var(--s-hover));
+  box-shadow: var(--glint, inset 0 0 0 1px var(--s-line2));
+}
+.update-prompt h2 { font-size: 21px; line-height: 1.25; font-weight: 700; letter-spacing: -.025em; }
+.update-prompt p { margin: 10px auto 23px; max-width: 316px; font-size: 14px; line-height: 1.5; color: var(--muted); text-wrap: balance; }
+.update-actions { display: flex; gap: 10px; }
+.update-actions .s-btn { height: 39px; flex: 1; font-size: 14px; }
+.update-actions .s-btn:focus-visible { outline: 2px solid var(--glow); outline-offset: 3px; }
+
+.update-notice progress { appearance: none; overflow: hidden; background: var(--s-hover); border: none; border-radius: 100px; }
+.update-notice progress::-webkit-progress-bar { background: transparent; }
+.update-notice progress::-webkit-progress-value { background: var(--glow); border-radius: inherit; }
+.update-notice progress::-moz-progress-bar { background: var(--glow); border-radius: inherit; }
 html[data-skin="glass"] .update-notice {
   background: var(--lens), rgba(var(--glass-rgb), .88);
   border: 1px solid #e6f4ff40;

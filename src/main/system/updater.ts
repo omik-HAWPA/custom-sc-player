@@ -1,6 +1,6 @@
 import { app, type BrowserWindow } from "electron";
 import electronUpdater from "electron-updater";
-import type { UpdateStatus } from "@shared/ipc";
+import type { EventMap, UpdateStatus } from "@shared/ipc";
 import { publish } from "@shared/release";
 import { log } from "./log";
 import { isPortableRelease } from "./updater-check";
@@ -8,7 +8,8 @@ import { isPortableRelease } from "./updater-check";
 const { autoUpdater } = electronUpdater;
 const EVERY = 6 * 3600 * 1000;
 let status: UpdateStatus = { state: "idle" };
-let send: (s: UpdateStatus) => void = () => {};
+let send: (s: EventMap["update:status"]) => void = () => {};
+let lastCheck = 0;
 let installing = false;
 
 function setStatus(next: UpdateStatus) {
@@ -51,7 +52,17 @@ export function initUpdater(win: () => BrowserWindow | null, enabled: () => bool
   const auto = () => {
     if (enabled()) void check();
   };
-  setTimeout(auto, 3500);
+  // Closing to the tray keeps this process alive. Reopening it should offer a deferred
+  // version again, while focusing or restoring a minimized player should not.
+  const window = win();
+  window?.on("hide", () => {
+    window.once("show", () => {
+      if (!enabled()) return;
+      if (status.state === "available") send({ ...status, remind: true });
+      else if (Date.now() - lastCheck >= 60_000) void check();
+    });
+  });
+  auto();
   setInterval(auto, EVERY);
 }
 
@@ -60,6 +71,7 @@ export async function check(): Promise<UpdateStatus> {
   if (!app.isPackaged) return { state: "none" };
   if (status.state === "checking" || status.state === "downloading" || status.state === "ready") return status;
   try {
+    lastCheck = Date.now();
     await autoUpdater.checkForUpdates();
   } catch (error) {
     failed(error as Error);
