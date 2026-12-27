@@ -10,6 +10,7 @@ import { Choice, Row, Section, Slider, Toggle } from "./Controls";
 import SavedBackgrounds from "./SavedBackgrounds";
 import SkinPicker from "./SkinPicker";
 import SteamImport from "./SteamImport";
+import WeatherPicker from "./WeatherPicker";
 
 /** dark ones for the interface, bright ones for the accent */
 const SURFACES = ["#0e0e11", "#1c1730", "#14213d", "#0f2a24", "#2a1220", "#2b1d0e", "#1b1b1b", "#0b1a2e"];
@@ -42,6 +43,14 @@ export default function Appearance() {
       <Row label={t.design} hint={prefs.skin === "glass" ? t.skinGlassHint : t.designStudioHint}>
         <SkinPicker />
       </Row>
+      <Row label={t.weather} hint={t.weatherHint}>
+        <WeatherPicker />
+      </Row>
+      {prefs.weather !== "off" && (
+        <Row label={t.weatherDensity} hint={`${prefs.weatherDensity}%`}>
+          <Slider value={prefs.weatherDensity} min={10} max={100} step={1} label={t.weatherDensity} onChange={(v) => setPref("weatherDensity", v)} />
+        </Row>
+      )}
       <Row
         label={t.background}
         hint={look.bg === "file" ? (look.bgFile ? `${look.bgFileType === "video" ? (prefs.memorySaver ? t.bgVideoSaver : t.bgVideo) : t.bgImage}` : t.bgFileNone) : prefs.memorySaver && look.bg === "liquid" ? t.bgLiquidSaver : t.backgroundHint}

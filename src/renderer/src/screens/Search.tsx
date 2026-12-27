@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { catalogNames, catalogQuery, linkItem, selectedCatalogs } from "@shared/catalog";
+import { catalogEmbed, catalogNames, catalogQuery, linkItem, selectedCatalogs } from "@shared/catalog";
 import CatalogResults, { LinkResult } from "./CatalogResults";
 import type { QueueSource } from "@shared/types";
 import { useSearchTracks } from "@/api/queries";
@@ -38,7 +38,7 @@ export default function Search() {
     queries: external.map((id) => ({
       queryKey: ["catalog", id, term, language],
       queryFn: () => call("catalog:search", id, term, language),
-      enabled: !!term && id !== "spotify",
+      enabled: !!term,
       staleTime: 120_000,
       gcTime: 300_000,
       retry: false,
@@ -114,7 +114,7 @@ export default function Search() {
           {linkError}
         </p>
       )}
-      {pasted ? <LinkResult key={pasted.ref} item={pasted} /> : looksLikeLink(text) ? <p className="text-muted">{t.catalogLink}</p> : !text.trim() && history.length > 0 ? (
+      {pasted || catalogEmbed(text) ? <LinkResult key={text} item={pasted??undefined} url={text} /> : looksLikeLink(text) ? <p className="text-muted">{t.catalogLink}</p> : !text.trim() && history.length > 0 ? (
         <section aria-label={t.recentSearches} className="max-w-xl">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="font-type text-xs uppercase tracking-[0.2em] text-muted">{t.recentSearches}</h2>

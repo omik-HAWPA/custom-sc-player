@@ -1,3 +1,4 @@
+import Studio from "@/design/Studio";
 import { useEffect, useState, type FormEvent } from "react";
 import { PREFS_DEFAULTS, type AppInfo, type HotkeyAction, type NetCheck } from "@shared/ipc";
 import { releasesUrl, repositoryUrl } from "@shared/release";
@@ -387,6 +388,7 @@ export default function Settings() {
       )}
       {tab === "look" && (
         <>
+          <Studio />
           <Appearance />
         </>
       )}

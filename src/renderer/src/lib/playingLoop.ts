@@ -1,3 +1,4 @@
+import { useDesign } from "@/design/store";
 import { useEffect } from "react";
 import { getActivity, subscribeActivity } from "@/lib/activity";
 import { usePlayer } from "@/state/player";
@@ -13,7 +14,13 @@ export function usePlayingLoop(fn: () => void, idle: () => void, deps: unknown[]
     const sync = () => {
       const activity = getActivity();
       const playing = usePlayer.getState().status === "playing";
-      const ms = playing && activity === "active" ? 33 : playing && activity === "blurred" && blurredMs ? blurredMs : 0;
+      const perf = useDesign.getState().design.perf;
+      const ms =
+        playing && activity === "active"
+          ? Math.max(33, 1000 / (Number(perf.fps) || 144), perf.save || perf.off ? 66 : 0)
+          : playing && activity === "blurred" && blurredMs
+            ? blurredMs
+            : 0;
       if (ms === every) return;
       if (timer) window.clearInterval(timer);
       timer = ms ? window.setInterval(fn, ms) : 0;
@@ -21,10 +28,14 @@ export function usePlayingLoop(fn: () => void, idle: () => void, deps: unknown[]
       every = ms;
     };
     sync();
+    const offDesign = useDesign.subscribe((s, p) => {
+      if (s.design.perf !== p.design.perf) sync();
+    });
     const offActivity = subscribeActivity(sync);
     const offPlayer = usePlayer.subscribe((s, prev) => s.status !== prev.status && sync());
     return () => {
       window.clearInterval(timer);
+      offDesign();
       offActivity();
       offPlayer();
     };

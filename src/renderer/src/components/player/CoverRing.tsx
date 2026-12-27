@@ -1,3 +1,5 @@
+import { useDesign } from "@/design/store";
+import { useUi } from "@/state/ui";
 import { useEffect, useRef } from "react";
 import { analyser } from "@/audio/engine";
 import { getActivity, subscribeActivity } from "@/lib/activity";
@@ -66,7 +68,10 @@ export function spectrum(node: AnalyserNode, buf: Uint8Array<ArrayBuffer>, out: 
  */
 export default function CoverRing({ size }: { size: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const perf = useDesign((s) => s.design.perf),
+    full = useUi((s) => s.fullOpen);
   useEffect(() => {
+    if (full || perf.off) return;
     const cv = canvas.current!;
     const g = cv.getContext("2d")!;
     const levels = new Float32Array(BANDS);
@@ -82,7 +87,7 @@ export default function CoverRing({ size }: { size: number }) {
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent-rgb").trim() || "200, 180, 240";
       g.lineWidth = 1.4 * scale;
       for (let i = 0; i < LINES; i++) {
-        const m = Math.abs(((i / LINES) * 2 + 1) % 2 - 1);
+        const m = Math.abs((((i / LINES) * 2 + 1) % 2) - 1);
         const v = levels[Math.min(BANDS - 1, Math.floor(m * BANDS * 0.8))]!;
         const [px, py, nx, ny] = outlinePoint(i / LINES, (pad - 4) * scale, (pad - 4) * scale, (size + 8) * scale, (size + 8) * scale, 8 * scale);
         const len = Math.min(9, 1 + v * v * 8) * scale;
@@ -95,7 +100,7 @@ export default function CoverRing({ size }: { size: number }) {
     };
     const sync = () => {
       const run = usePlayer.getState().status === "playing" && getActivity() === "active";
-      if (run && !timer) timer = window.setInterval(draw, 33);
+      if (run && !timer) timer = window.setInterval(draw, Math.max(perf.save ? 67 : 33, 1000 / (Number(perf.fps) || 144)));
       if (!run && timer) {
         window.clearInterval(timer);
         timer = 0;
@@ -110,8 +115,18 @@ export default function CoverRing({ size }: { size: number }) {
       window.clearInterval(timer);
       offActivity();
       offPlayer();
+      g.clearRect(0, 0, cv.width, cv.height);
     };
-  }, [size]);
+  }, [size, full, perf]);
   const box = size + 44;
-  return <canvas ref={canvas} width={box * 2} height={box * 2} aria-hidden="true" className="pointer-events-none absolute" style={{ width: box, height: box, left: -22, top: -22 }} />;
+  return (
+    <canvas
+      ref={canvas}
+      width={box * 2}
+      height={box * 2}
+      aria-hidden="true"
+      className="pointer-events-none absolute"
+      style={{ width: box, height: box, left: -22, top: -22 }}
+    />
+  );
 }

@@ -1,3 +1,6 @@
+import { Scene } from "@/design/Deck";
+import { useDesign, useStudio } from "@/design/store";
+import { original } from "@/design/model";
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { artwork, isLocalTrack, type Lyrics, type Track } from "@shared/types";
@@ -26,12 +29,12 @@ import Waveform from "./Waveform";
 
 const BANDS = 48;
 
-
 /**
  * The big cover with thin spectrum lines standing out of its outline: the lows at the bottom, the highs at the top,
  * mirrored left and right; the loud ones take the accent, a faint light breathes behind.
  */
-function Halo({ track, size }: { track: Track; size: number }) {
+/** Shared by the vertical and full-size decks. */
+export function Halo({ track, size }: { track: Track; size: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const reach = Math.round(size * 0.25);
   const gap = Math.round(size * 0.04);
@@ -41,10 +44,12 @@ function Halo({ track, size }: { track: Track; size: number }) {
   const buf = useRef<Uint8Array<ArrayBuffer> | null>(null);
   // Spectrum settings: rays here only when the sound is drawn around the cover
   const look = useSettings((s) => s.prefs.spectrum);
-  const rays = look.place === "cover" || look.place === "both";
+  const off = useDesign((s) => s.design.perf.off);
+  const rays = !off && (look.place === "cover" || look.place === "both");
 
   usePlayingLoop(
     () => {
+      if (off) return;
       const cv = canvas.current;
       if (!cv) return;
       const g = cv.getContext("2d")!;
@@ -71,7 +76,12 @@ function Halo({ track, size }: { track: Track; size: number }) {
         const v = lv[Math.min(BANDS - 1, Math.floor(m * BANDS * 0.85))]!;
         const [px, py, nx, ny] = outlinePoint(i / n, (pad - gap) * s, (pad - gap) * s, (size + gap * 2) * s, (size + gap * 2) * s, (8 + gap) * s);
         const len = Math.min(reach, 3 + v * v * reach * 0.9) * s;
-        const color = look.color === "white" ? `rgba(255,255,255,${0.2 + v * 0.7})` : v > 0.55 ? `rgba(${accent}, ${0.55 + v * 0.35})` : `rgba(255,255,255,${0.14 + v * 0.4})`;
+        const color =
+          look.color === "white"
+            ? `rgba(255,255,255,${0.2 + v * 0.7})`
+            : v > 0.55
+              ? `rgba(${accent}, ${0.55 + v * 0.35})`
+              : `rgba(255,255,255,${0.14 + v * 0.4})`;
         if (look.style === "dots") {
           g.fillStyle = color;
           const d = 2.6 * s;
@@ -94,33 +104,52 @@ function Halo({ track, size }: { track: Track; size: number }) {
       const cv = canvas.current;
       cv?.getContext("2d")!.clearRect(0, 0, cv.width, cv.height);
     },
-    [size, rays, look.style, look.color],
+    [size, rays, look.style, look.color, off],
   );
 
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <canvas ref={canvas} width={box * 2} height={box * 2} aria-hidden="true" className="pointer-events-none absolute" style={{ width: box, height: box, left: -pad, top: -pad }} />
+      {!off && (
+        <canvas
+          ref={canvas}
+          width={box * 2}
+          height={box * 2}
+          aria-hidden="true"
+          className="pointer-events-none absolute"
+          style={{ width: box, height: box, left: -pad, top: -pad }}
+        />
+      )}
       <div className="np-cover relative h-full w-full overflow-hidden rounded-lg bg-[var(--paper)] shadow-[0_30px_70px_rgba(0,0,0,0.55)]">
-        {track.artworkUrl && <img src={artwork(track.artworkUrl, "t500x500") ?? undefined} alt="" className="h-full w-full object-cover" draggable={false} />}
+        {track.artworkUrl && (
+          <img src={artwork(track.artworkUrl, "t500x500") ?? undefined} alt="" className="h-full w-full object-cover" draggable={false} />
+        )}
       </div>
     </div>
   );
 }
 
-function Elapsed() {
+/** Shared by the vertical and full-size decks. */
+export function Elapsed() {
   const position = usePosition((s) => s.position);
   return <span className="font-type text-xs tabular-nums text-muted">{duration(position * 1000)}</span>;
 }
 
 /** Studio, full screen: the volume under the transport. */
-function FullVolume({ width }: { width: number }) {
+/** Shared by the vertical and full-size decks. */
+export function FullVolume({ width }: { width: number | string }) {
   const t = useT();
   const volume = usePlayer((s) => s.volume);
   const muted = usePlayer((s) => s.muted);
   const shown = muted ? 0 : volume;
   return (
     <div className="mt-3 flex items-center gap-2.5" style={{ width }}>
-      <button type="button" onClick={player.toggleMute} aria-label={muted ? t.unmute : t.mute} title={muted ? t.unmute : t.mute} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted hover:text-text">
+      <button
+        type="button"
+        onClick={player.toggleMute}
+        aria-label={muted ? t.unmute : t.mute}
+        title={muted ? t.unmute : t.mute}
+        className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted hover:text-text"
+      >
         <Icon name={muted || volume === 0 ? "mute" : "volume"} size={16} />
       </button>
       <input
@@ -139,12 +168,19 @@ function FullVolume({ width }: { width: number }) {
   );
 }
 
-function StudioPlay() {
+/** Shared by the vertical and full-size decks. */
+export function StudioPlay() {
   const t = useT();
   const status = usePlayer((s) => s.status);
   const active = status === "playing" || status === "loading";
   return (
-    <button type="button" onClick={player.toggle} aria-label={active ? t.pause : t.play} title={active ? t.pause : t.play} className="s-pp h-[52px] w-[52px]">
+    <button
+      type="button"
+      onClick={player.toggle}
+      aria-label={active ? t.pause : t.play}
+      title={active ? t.pause : t.play}
+      className="s-pp h-[52px] w-[52px]"
+    >
       <Icon name={active ? "pause" : "play"} size={22} />
     </button>
   );
@@ -188,7 +224,10 @@ function Stage({ track, sound, studio = false }: { track: Track; sound: Track | 
       </div>
       <div className="np-ui flex items-end gap-3" style={{ width }}>
         <div className="min-w-0 flex-1">
-          <p className={`np-title truncate font-semibold leading-tight text-text ${studio ? "text-[22px] tracking-[-0.015em]" : "text-[1.45rem]"}`} title={track.title}>
+          <p
+            className={`np-title truncate font-semibold leading-tight text-text ${studio ? "text-[22px] tracking-[-0.015em]" : "text-[1.45rem]"}`}
+            title={track.title}
+          >
             {track.title}
           </p>
           <button
@@ -248,19 +287,63 @@ function sweep(words: string[], start: number, next: number, now: number) {
  * times only), the lines around it soften with distance. It follows the song unless you scrolled in the last 4 s; a
  * click on a line jumps there.
  */
+function boundFill(fraction: number, speed: number, duration: number, ease: number) {
+  const n = Math.min(1, (((fraction * speed) / 100) * 440) / Math.max(1, duration));
+  return fraction === 1 ? 1 : n + ((n * n * (3 - 2 * n) - n) * ease) / 100;
+}
+function lyricOffset(box:HTMLElement,row:HTMLElement,anchor:number){
+  const half=row.offsetHeight/2;
+  const center=Math.min(box.clientHeight-half,Math.max(half,box.clientHeight*anchor));
+  return Math.max(0,row.offsetTop+half-(row.offsetHeight>box.clientHeight?half:center));
+}
+
+// With wrapping disabled, fit each line to its column without shrinking the whole song.
+function useLineFit(box: React.RefObject<HTMLDivElement | null>, enabled: boolean, content: unknown, at: number, style: unknown) {
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !enabled) return;
+    let live = true;
+    const fit = () => {
+      if (!live || !el.clientWidth) return;
+      const spans = Array.from(el.querySelectorAll<HTMLElement>(".ly-fit"));
+      const parent = spans[0]?.parentElement;
+      if (!parent) return;
+      const css = getComputedStyle(parent);
+      const width = Math.max(1, parent.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - 2);
+      const factors = spans.map(span => Math.min(1, width / Math.max(1, span.offsetWidth)));
+      spans.forEach((span, i) => {span.style.zoom = String(factors[i])});
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    void document.fonts.ready.then(fit);
+    return () => { live = false; observer.disconnect() };
+  },[box,enabled,content,at,style]);
+}
 function SweepLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
   const t = useT();
+  const l = useDesign((s) => s.design.lyrics),
+    mode = useDesign((s) => s.design.full.mode);
+  const style =
+    l.style === "classic" ? (mode === "cinema" ? "subtitles" : mode === "minimal" ? "single" : mode === "focus" ? "focus" : l.style) : l.style;
+  const custom = style !== "classic" || JSON.stringify(l) !== JSON.stringify(original.lyrics);
+  const wrap=l.wrap;
+  const count = l.lines || (style === "single" ? 1 : ["subtitles", "double"].includes(style) ? 2 : 0);
+  const vertical = custom ? l.vertical / 100 : 0.4;
+  const speed = l.animation === "off" ? 0 : (l.duration * 100) / l.speed;
   const studioWords = useSettings((s) => s.prefs.look.design === "studio");
   const box = useRef<HTMLDivElement>(null);
   const userScroll = useRef(0);
   const [at, setAt] = useState(-1);
+  useLineFit(box,!l.wrap,lines,at,l);
   const words = useMemo(() => lines.map((l) => l.text.split(/\s+/).filter(Boolean)), [lines]);
 
   const paint = () => {
     const now = currentTime() + 0.2;
     let cur = -1;
-    for (let i = 0; i < lines.length; i++) if (lines[i]!.t <= now) cur = i;
-    else break;
+    for (let i = 0; i < lines.length; i++)
+      if (lines[i]!.t <= now) cur = i;
+      else break;
     setAt(cur);
     if (cur < 0) return;
     const row = box.current?.querySelector<HTMLElement>(`[data-line="${cur}"]`);
@@ -271,11 +354,16 @@ function SweepLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
     const k = timed
       ? timed.map((w) => Math.max(0, Math.min(1, (now - 0.15 - w.t) / Math.max(0.05, w.end - w.t))))
       : sweep(words[cur]!, lines[cur]!.t, lines[cur + 1]?.t ?? lines[cur]!.t + 5, now);
-    spans.forEach((s, i) => s.style.setProperty("--k", `${(k[i] ?? 0) * 100}%`));
+    const power = l.animation === "words" ? l.strength / 100 : 1;
+    spans.forEach((s, i) => {
+      const fraction = k[i] ?? 0;
+      const progress = l.animation === "words" ? boundFill(fraction, l.speed, l.duration, l.ease) : fraction;
+      s.style.setProperty("--k", (1 - power + power * progress) * 100 + "%");
+    });
   };
   // 15 times a second while the window is visible behind another one (a second screen): fast rap changes lines more
   // often than the player's time updates come
-  usePlayingLoop(paint, paint, [lines], 66);
+  usePlayingLoop(paint, paint, [lines, l], 66);
   // paused, a seek still moves the light; new times show at once
   useEffect(
     () => {
@@ -287,12 +375,16 @@ function SweepLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
       };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lines],
+    [lines, l],
   );
 
   // lines coming quicker than every 1.5 s (fast rap): the easing would keep them behind the voice
   const fast = useMemo(() => {
-    const gaps = lines.slice(1).map((l, i) => l.t - lines[i]!.t).filter((g) => g > 0).sort((a, b) => a - b);
+    const gaps = lines
+      .slice(1)
+      .map((l, i) => l.t - lines[i]!.t)
+      .filter((g) => g > 0)
+      .sort((a, b) => a - b);
     return gaps.length > 4 && gaps[gaps.length >> 1]! < 1.5;
   }, [lines]);
 
@@ -300,25 +392,95 @@ function SweepLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
     const el = box.current;
     if (!el || Date.now() - userScroll.current < 4000) return;
     const row = el.querySelector<HTMLElement>(`[data-line="${Math.max(0, at)}"]`);
-    if (row) el.scrollTo({ top: row.offsetTop - el.clientHeight * 0.4 + row.offsetHeight / 2, behavior: fast ? "instant" : "smooth" });
-  }, [at, fast]);
+    if (!row) return;
+    const top = lyricOffset(el,row,vertical);
+    if (!custom || !speed || fast || count === 1) {
+      el.scrollTo({ top, behavior: fast || !speed || count === 1 ? "instant" : "smooth" });
+      return;
+    }
+    const from = el.scrollTop,
+      start = performance.now();
+    let frame = 0;
+    const tick = (time: number) => {
+      if (Date.now() - userScroll.current < 4000) return;
+      const k = Math.min(1, (time - start) / speed);
+      const bias = l.animation === "scroll" || l.animation === "mix" ? Math.sin(k * Math.PI) * l.strength * 0.001 : 0;
+      el.scrollTop = from + (top - from) * (k + ((1 - (1 - k) ** 3 - k) * l.ease) / 100 + bias);
+      if (k < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [at, fast, vertical, speed, l, custom, count]);
+
+  useLayoutEffect(()=>{
+    const el=box.current;
+    const row=el?.querySelector<HTMLElement>('[data-line="'+Math.max(0,at)+'"]');
+    if(!el||!row)return;
+    let width=el.clientWidth,height=el.clientHeight,lineHeight=row.offsetHeight;
+    const observer=new ResizeObserver(()=>{
+      if(width===el.clientWidth&&height===el.clientHeight&&lineHeight===row.offsetHeight)return;
+      width=el.clientWidth;height=el.clientHeight;lineHeight=row.offsetHeight;
+      if(Date.now()-userScroll.current>=4000)el.scrollTop=lyricOffset(el,row,vertical);
+    });
+    observer.observe(el);observer.observe(row);
+    return ()=>observer.disconnect();
+  },[at,vertical]);
 
   return (
-    <div ref={box} onWheel={() => (userScroll.current = Date.now())} className={`np-lines relative h-full overflow-y-auto pr-10${fast ? " fast" : ""}`} data-keys-own>
-      <div className="h-[40%]" />
+    <div
+      ref={box}
+      data-style={style}
+      data-motion={l.animation}
+      data-word={style === "karaoke" || l.animation === "words" || (l.animation === "classic" && style === "classic")}
+      style={
+        custom
+          ? ({
+              "--ly-wrap": l.wrap ? "normal" : "nowrap",
+              "--ly-font": l.font,
+              "--ly-height": l.spacing,
+              "--ly-space": l.tracking + "px",
+              "--ly-size": l.size + "px",
+              "--ly-weight": l.weight,
+              "--ly-align":
+                l.align === "auto" ? (["center", "single", "double", "subtitles", "minimal"].includes(style) ? "center" : "left") : l.align,
+              "--ly-active": l.active,
+              "--ly-inactive": l.inactive,
+              "--ly-alpha": l.alpha / 100,
+              "--ly-muted": l.muted / 100,
+              "--ly-blur": (style === "focus" ? Math.max(3, l.blur) : l.blur) + "px",
+              "--ly-scale": (l.scale / 100) * (style === "focus" ? 1.1 : 1),
+              "--ly-shadow": l.shadow + "px",
+              "--ly-glow": (l.lit ? l.glow : 0) + "px",
+              "--ly-time": speed + "ms",
+              "--ly-ease": "cubic-bezier(.2," + l.ease / 100 + ",.35,1)",
+              "--ly-strength": l.strength / 100,
+              paddingInline: "min("+l.padding+"px, 16%)",
+              maskImage: "linear-gradient(transparent,black " + l.fade + "%,black " + (100 - l.fade) + "%,transparent)",
+            } as CSSProperties)
+          : undefined
+      }
+      onWheel={() => (userScroll.current = Date.now())}
+      className={`np-lines relative h-full w-full overflow-y-auto pr-10${custom ? " styled-lines" : ""}${fast ? " fast" : ""}`}
+      data-keys-own
+    >
+      <div style={{ height: vertical * 100 + "%" }} />
       {lines.map((l, i) => {
         const d = Math.abs(i - at);
+        const first = Math.max(0, at - Math.floor((count - 1) / 2));
+        const hidden = Boolean(count) && (i < first || i >= first + count);
         return (
           <button
             key={`${l.t}-${i}`}
             type="button"
             data-line={i}
+            style={hidden ? { visibility: "hidden", opacity: 0 } : undefined}
             onClick={() => {
               userScroll.current = 0;
               player.seek(l.t);
             }}
             className={`np-line ${i === at ? "on" : d === 1 ? "near" : d > 2 ? "far" : ""}`}
           >
+            <span className={custom && !wrap ? "ly-fit" : undefined}>
             {l.words?.length ? (
               l.words.map((w, j) => (
                 <span key={j} className={w.bg ? "w bg" : "w"}>
@@ -335,25 +497,57 @@ function SweepLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
             ) : (
               <span className="np-gap">{studioWords ? t.instrumentalShort : "♪"}</span>
             )}
+            </span>
           </button>
         );
       })}
-      <div className="h-[55%]" />
+      <div style={{ height: custom ? (1 - vertical) * 100 + "%" : "55%" }} />
     </div>
   );
 }
 
 /** The right side: synced words, plain words (until they are synced, when Auto-sync is on), or nothing. */
-function Words({ track }: { track: Track }) {
+/** Shared by the vertical and full-size decks. */
+export function Words({ track }: { track: Track }) {
   const q = useShownLyrics(track);
   const l = q.data;
+  const opt = useDesign((s) => s.design.lyrics);
+  const plainBox=useRef<HTMLDivElement>(null);
+  useLineFit(plainBox,!opt.wrap,l?.plain,-1,opt);
+  const panel = (child: ReactNode) => (
+    <div
+      className={"lyrics-panel " + (opt.glass ? "s-glass lyrics-glass" : "")}
+      style={{ width: opt.width + "%", height: opt.height + "%", margin: "auto", borderRadius: opt.glass ? 22 : 0 }}
+    >
+      {child}
+    </div>
+  );
   if (q.isPending) return <LyricsSkeleton />;
-  if (l?.synced?.length) return <SweepLines key={l.aligned ? "aligned" : "source"} lines={l.synced} />;
+  if (l?.synced?.length) return panel(<SweepLines key={l.aligned ? "aligned" : "source"} lines={l.synced} />);
   if (l?.plain)
-    return (
-      <div className="np-lines h-full overflow-y-auto pr-10" data-keys-own>
-        <p className="whitespace-pre-line py-[18vh] text-[1.35rem] font-medium leading-relaxed text-text/80">{l.plain}</p>
-      </div>
+    return panel(
+      <div ref={plainBox} className="np-lines h-full overflow-y-auto pr-10" data-keys-own>
+        <p
+          style={
+            JSON.stringify(opt) === JSON.stringify(original.lyrics)
+              ? undefined
+              : {
+                  fontFamily: opt.font,
+                  fontSize: opt.size,
+                  fontWeight: opt.weight,
+                  lineHeight: opt.spacing,
+                  letterSpacing: opt.tracking,
+                  color: opt.active,
+                  opacity: opt.alpha / 100,
+                  textAlign: opt.align === "auto" ? "center" : (opt.align as CSSProperties["textAlign"]),
+                  whiteSpace: opt.wrap ? "pre-wrap" : "pre",
+                }
+          }
+          className="whitespace-pre-line py-[18vh] text-[1.35rem] font-medium leading-relaxed text-text/80"
+        >
+          {opt.wrap?l.plain:l.plain.split(/\r?\n/).map((text,index)=><span className="block" key={index}><span className="ly-fit">{text||"\u00a0"}</span></span>)}
+        </p>
+      </div>,
     );
   return null;
 }
@@ -377,7 +571,21 @@ const TABS: { id: FullTab; icon: "lyrics" | "queue" | "wave" }[] = [
  * The stage keeps its width; without a right side it glides to the middle (and grows a little for Visualizer) instead
  * of jumping there, and the right side fades in and out.
  */
-function StudioBody({ track, sound, right, scale, bottom, children }: { track: Track; sound: Track | null; right: boolean; scale: number; bottom: number; children: ReactNode }) {
+function StudioBody({
+  track,
+  sound,
+  right,
+  scale,
+  bottom,
+  children,
+}: {
+  track: Track;
+  sound: Track | null;
+  right: boolean;
+  scale: number;
+  bottom: number;
+  children: ReactNode;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [inner, setInner] = useState(0);
   useLayoutEffect(() => {
@@ -395,7 +603,13 @@ function StudioBody({ track, sound, right, scale, bottom, children }: { track: T
   const x = right ? 0 : Math.max(0, (inner - width) / 2);
   return (
     <div ref={box} className="absolute inset-x-0 bottom-0 top-12 flex min-h-0 gap-6 pl-6 pr-14" style={{ paddingBottom: bottom }}>
-      <motion.div className="flex min-h-0 shrink-0" style={{ width }} initial={false} animate={{ x, scale }} transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.div
+        className="flex min-h-0 shrink-0"
+        style={{ width }}
+        initial={false}
+        animate={{ x, scale }}
+        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+      >
         <Stage track={track} sound={sound} studio />
       </motion.div>
       <AnimatePresence initial={false}>
@@ -431,7 +645,8 @@ function LyricsSkeleton() {
  * Resting (Settings → Appearance → Let the player rest): true after a few seconds without the mouse or keys, false at
  * the first move. Only while `on`.
  */
-function useResting(on: boolean) {
+/** Shared by the vertical and full-size decks. */
+export function useResting(on: boolean) {
   const [resting, setResting] = useState(false);
   useEffect(() => {
     if (!on) return;
@@ -454,6 +669,17 @@ function useResting(on: boolean) {
 }
 
 function StudioFull() {
+  const full = useDesign((s) => s.design.full),
+    position = useDesign((s) => s.design.lyrics.position);
+  const bg = useDesign((s) => s.design.fullBg),
+    disabled = useDesign((s) => s.design.perf.off);
+  const customized = full.mode !== "classic" || position !== "auto" || !full.wave || !full.volume || !full.info || !full.cover || full.auto;
+  useEffect(
+    () => () => {
+      useStudio.setState({ editing: false });
+    },
+    [],
+  );
   const t = useT();
   const close = useUi((s) => s.closeFull);
   const tab = useUi((s) => s.fullTab);
@@ -487,7 +713,7 @@ function StudioFull() {
   const label = (id: FullTab) => (id === "lyrics" ? t.lyrics : id === "queue" ? t.queue : t.visualizer);
   // the sound along the bottom (Spectrum settings) takes room from the stage
   const spec = useSettings((s) => s.prefs.spectrum);
-  const bottomBand = spec.place === "bottom" || spec.place === "both";
+  const bottomBand = !disabled && !(tab === "lyrics" && full.mode === "custom") && (spec.place === "bottom" || spec.place === "both");
   const [specOpen, setSpecOpen] = useState(false);
   // in a listening room: who's here (the queue tab shows the room)
   const listeners = useRoom((s) => s.room?.members ?? null);
@@ -504,11 +730,15 @@ function StudioFull() {
       transition={{ duration: 0.24, ease: "easeOut" }}
       className={`now-playing absolute inset-0 z-40 overflow-hidden${resting ? " resting" : ""}`}
     >
-      <div className="absolute inset-0 bg-[rgba(4,4,7,0.22)]" />
+      <div className="absolute inset-0" style={{ background: bg.custom || full.mode === "cinema" ? "transparent" : "rgba(4,4,7,0.22)" }} />
       <header className="s-ftb">
         {track && from && (
           <div className="s-from s-glass">
-            <span className="h-5 w-5 shrink-0 overflow-hidden rounded-[3px] bg-white/10">{track.artworkUrl && <img src={artwork(track.artworkUrl, "large") ?? undefined} alt="" className="h-full w-full object-cover" draggable={false} />}</span>
+            <span className="h-5 w-5 shrink-0 overflow-hidden rounded-[3px] bg-white/10">
+              {track.artworkUrl && (
+                <img src={artwork(track.artworkUrl, "large") ?? undefined} alt="" className="h-full w-full object-cover" draggable={false} />
+              )}
+            </span>
             {t.playingFrom} <b className="truncate">{from}</b>
           </div>
         )}
@@ -537,7 +767,9 @@ function StudioFull() {
           </div>
         </div>
       </header>
-      {track ? (
+      {track && customized && tab === "lyrics" && !searching ? (
+        <Scene track={track} words={<Words key={track.id} track={track} />} bottom={bottomBand ? spec.height + 72 : 66} />
+      ) : track ? (
         <StudioBody track={track} sound={sound} right={right} scale={tab === "visualizer" ? 1.08 : 1} bottom={bottomBand ? spec.height + 72 : 56}>
           {tab === "queue" ? (
             <div className="s-fullq flex min-h-0 w-full max-w-[460px] flex-col overflow-y-auto">{listeners ? <RoomPanel /> : <QueueList />}</div>
@@ -571,7 +803,10 @@ function StudioFull() {
             </>
           ) : words.isError ? (
             <>
-              <button type="button" className="text-muted hover:text-text" onClick={() => setSearchFor(track.id)} title={t.lyricsOffline}>{t.lyricsSearch}</button> ·
+              <button type="button" className="text-muted hover:text-text" onClick={() => setSearchFor(track.id)} title={t.lyricsOffline}>
+                {t.lyricsSearch}
+              </button>{" "}
+              ·
               <button type="button" className="text-muted hover:text-text" onClick={() => void words.refetch()}>
                 {t.tryAgain}
               </button>
@@ -662,7 +897,14 @@ function OgFull() {
         <div className="absolute inset-0 bg-[rgba(4,4,7,0.28)]" />
       ) : (
         <div className="absolute inset-0 overflow-hidden bg-[#070915]">
-          {track?.artworkUrl && <img src={artwork(track.artworkUrl, "t300x300") ?? undefined} alt="" className="h-full w-full scale-125 object-cover opacity-45 blur-3xl" draggable={false} />}
+          {track?.artworkUrl && (
+            <img
+              src={artwork(track.artworkUrl, "t300x300") ?? undefined}
+              alt=""
+              className="h-full w-full scale-125 object-cover opacity-45 blur-3xl"
+              draggable={false}
+            />
+          )}
           <div className="absolute inset-0 bg-[rgba(6,8,18,0.55)]" />
         </div>
       )}

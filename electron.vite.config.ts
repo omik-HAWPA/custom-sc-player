@@ -22,6 +22,7 @@ function csp(): Plugin {
     "connect-src 'self' https:",
     "font-src 'self' data:",
     "object-src 'none'",
+    "frame-src https://www.youtube.com https://open.spotify.com https://embed.music.apple.com",
     "base-uri 'none'",
     "form-action 'none'",
   ].join("; ");

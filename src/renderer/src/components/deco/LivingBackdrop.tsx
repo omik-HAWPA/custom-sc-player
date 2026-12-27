@@ -1,3 +1,6 @@
+import WetGlass from "@/design/WetGlass";
+import { quality, useDesign } from "@/design/store";
+import { useUi } from "@/state/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { artwork } from "@shared/types";
 import { getActivity, subscribeActivity } from "@/lib/activity";
@@ -16,7 +19,6 @@ interface Layer extends Want {
   id: number;
   shown: boolean;
 }
-const FADE_MS = 1200;
 
 /**
  * The studio design's background, under everything: a dim field in the colours of the cover that drifts with the
@@ -27,11 +29,15 @@ const FADE_MS = 1200;
  */
 export default function LivingBackdrop() {
   const look = useSettings((s) => shownLook(s.prefs));
-  const saver = useSettings((s) => s.prefs.memorySaver);
+  const full = useUi((s) => s.fullOpen);
+  const bg = useDesign((s) => (full ? s.design.fullBg : s.design.bg)),
+    perf = useDesign((s) => s.design.perf);
+  const cinema = useDesign((s) => s.design.full.mode === "cinema") && full;
+  const saver = useSettings((s) => s.prefs.memorySaver) || perf.off || perf.save;
   const track = useCurrentTrack();
   const cover = track?.artworkUrl ? artwork(track.artworkUrl, "t500x500") : null;
   const want: Want =
-    look.bg === "liquid"
+    look.bg === "liquid" && !perf.off
       ? { key: "liquid", kind: "liquid", src: "" }
       : look.bg === "cover" && cover
         ? { key: `cover:${cover}`, kind: "image", src: cover }
@@ -44,7 +50,10 @@ export default function LivingBackdrop() {
   const top = layers[layers.length - 1]!;
   if (top.key !== want.key) setLayers([...layers, { ...want, id: top.id + 1, shown: false }]);
 
-  const ready = useCallback((id: number) => setLayers((ls) => (ls.some((l) => l.id === id && !l.shown) ? ls.map((l) => (l.id === id ? { ...l, shown: true } : l)) : ls)), []);
+  const ready = useCallback(
+    (id: number) => setLayers((ls) => (ls.some((l) => l.id === id && !l.shown) ? ls.map((l) => (l.id === id ? { ...l, shown: true } : l)) : ls)),
+    [],
+  );
   // once a layer has faded in, everything under it can go
   const settled = (id: number) =>
     setLayers((ls) => {
@@ -52,21 +61,51 @@ export default function LivingBackdrop() {
       return i > 0 && ls[i]!.shown ? ls.slice(i) : ls;
     });
 
+  useEffect(() => {
+    if (!top.shown || layers.length < 2) return;
+    const timer = setTimeout(() => settled(top.id), bg.transition + 40);
+    return () => clearTimeout(timer);
+  }, [top.id, top.shown, layers.length, bg.transition]);
+  const filter = bg.custom
+    ? "blur(" + bg.blur + "px) saturate(" + bg.sat + "%) brightness(" + bg.brightness + "%) contrast(" + bg.contrast + "%)"
+    : undefined;
+  const dim = bg.dark ? bg.dim / 100 : 0;
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[var(--bg)]">
       {layers.map((l) => (
         <div
           key={l.id}
           className="absolute inset-0"
-          style={{ opacity: l.shown ? 1 : 0, transition: `opacity ${FADE_MS}ms ease` }}
+          style={{ opacity: l.shown ? 1 : 0, transition: "opacity " + bg.transition + "ms ease" }}
           onTransitionEnd={(e) => e.target === e.currentTarget && l.shown && settled(l.id)}
         >
-          {l.kind === "liquid" && <LiquidField react={look.bgReact} onReady={() => ready(l.id)} />}
-          {(l.kind === "image" || l.kind === "video") && <Media kind={l.kind} src={l.src} react={look.bgReact} still={saver} onReady={() => ready(l.id)} />}
-          {l.kind === "none" && <Ready onReady={() => ready(l.id)} />}
+          <div className="absolute inset-0" style={{ filter }}>
+            {l.kind === "liquid" && <LiquidField react={look.bgReact} onReady={() => ready(l.id)} />}
+            {(l.kind === "image" || l.kind === "video") && (
+              <Media kind={l.kind} src={l.src} react={look.bgReact} still={saver} onReady={() => ready(l.id)} />
+            )}
+            {l.kind === "none" && <Ready onReady={() => ready(l.id)} />}
+          </div>
         </div>
       ))}
-      <div className="studio-veil" />
+      {bg.custom && <style>{".studio-media,.studio-field{filter:none!important}"}</style>}
+      <WetGlass raw />
+      {bg.custom ? (
+        <div
+          className="studio-veil"
+          style={{
+            opacity: 1,
+            background: [
+              "linear-gradient(rgba(4,6,12," + dim + "),rgba(4,6,12," + dim + "))",
+              "linear-gradient(" + bg.angle + "deg,transparent,rgba(0,0,0," + (bg.dark ? bg.gradient / 100 : 0) + "))",
+              "radial-gradient(ellipse at center,transparent 30%,rgba(0,0,0," + (bg.dark && bg.vignetteOn ? bg.vignette / 100 : 0) + "))",
+              (bg.warmth >= 0 ? "rgba(255,154,52," : "rgba(62,135,255,") + Math.abs(bg.warmth) * 0.003 + ")",
+            ].join(","),
+          }}
+        />
+      ) : (
+        <div className="studio-veil" style={cinema ? { opacity: 0.12 } : undefined} />
+      )}
     </div>
   );
 }
@@ -102,12 +141,16 @@ function useFirstFrame(src: string | null): string | null {
       c.height = v.videoHeight;
       try {
         c.getContext("2d")?.drawImage(v, 0, 0);
-        c.toBlob((b) => {
-          drop();
-          if (gone) return;
-          url = b ? URL.createObjectURL(b) : "";
-          setFrame(url);
-        }, "image/jpeg", 0.92);
+        c.toBlob(
+          (b) => {
+            drop();
+            if (gone) return;
+            url = b ? URL.createObjectURL(b) : "";
+            setFrame(url);
+          },
+          "image/jpeg",
+          0.92,
+        );
       } catch {
         drop();
         if (!gone) setFrame("");
@@ -221,17 +264,23 @@ function LiquidField({ react, onReady }: { react: number; onReady: () => void })
       return s;
     };
     const prog = gl.createProgram()!;
-    gl.attachShader(prog, shader(gl.VERTEX_SHADER, "attribute vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }"));
-    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG));
+    const vertex = shader(gl.VERTEX_SHADER, "attribute vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }");
+    const fragment = shader(gl.FRAGMENT_SHADER, FRAG);
+    gl.attachShader(prog, vertex);
+    gl.attachShader(prog, fragment);
     gl.linkProgram(prog);
     gl.useProgram(prog);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    const mesh = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, "p");
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     const u = (n: string) => gl.getUniformLocation(prog, n);
-    const uRes = u("res"), uT = u("t"), uBand = u("band"), uHigh = u("high");
+    const uRes = u("res"),
+      uT = u("t"),
+      uBand = u("band"),
+      uHigh = u("high");
     const uC = [0, 1, 2, 3, 4].map((i) => u("c" + i));
 
     const playingNow = () => usePlayer.getState().status === "playing";
@@ -257,14 +306,17 @@ function LiquidField({ react, onReady }: { react: number; onReady: () => void })
       fade = Math.min(1, fade + dt / 1.2);
       const m = fade * fade * (3 - 2 * fade);
       const kk = k.current * pace;
-      const b = Math.min(1.5, levels.bass * kk), e = Math.min(1.5, levels.energy * kk), h = Math.min(1.5, levels.treble * kk);
+      const b = Math.min(1.5, levels.bass * kk),
+        e = Math.min(1.5, levels.energy * kk),
+        h = Math.min(1.5, levels.treble * kk);
       gl.viewport(0, 0, cv.width, cv.height);
       gl.uniform2f(uRes, cv.width, cv.height);
       gl.uniform1f(uT, time);
       gl.uniform4f(uBand, b, b, e, e);
       gl.uniform1f(uHigh, h);
       uC.forEach((loc, i) => {
-        const a = from[i] ?? from[0]!, c = to[i] ?? to[0]!;
+        const a = from[i] ?? from[0]!,
+          c = to[i] ?? to[0]!;
         gl.uniform3f(loc, a[0] + (c[0] - a[0]) * m, a[1] + (c[1] - a[1]) * m, a[2] + (c[2] - a[2]) * m);
       });
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -281,13 +333,32 @@ function LiquidField({ react, onReady }: { react: number; onReady: () => void })
     const start = () => {
       if (timer) return;
       last = performance.now();
-      timer = window.setInterval(tick, 33);
+      const p = useDesign.getState().design.perf;
+      timer = window.setInterval(
+        tick,
+        Math.max(1000 / (Number(p.fps) || 144), p.save ? 66 : p.quality === "medium" ? 33 : p.quality === "low" ? 50 : 8),
+      );
     };
     const stop = () => {
       window.clearInterval(timer);
       timer = 0;
     };
-    const sync = () => (getActivity() === "active" && (playingNow() || !settled()) ? start() : draw());
+    const sync = () => {
+      stop();
+      if (getActivity() === "hidden") return;
+      if (getActivity() === "active" && (playingNow() || !settled() || fade < 1)) start();
+      else draw();
+    };
+    const adapt = () => {
+      const k = quality(useDesign.getState().design.perf);
+      cv.width = Math.round(330 * k);
+      cv.height = Math.round(215 * k);
+      sync();
+    };
+    const offQuality = useDesign.subscribe((s, p) => {
+      if (s.design.perf !== p.design.perf) adapt();
+    });
+    adapt();
     draw();
     sync();
     readyRef.current();
@@ -303,16 +374,22 @@ function LiquidField({ react, onReady }: { react: number; onReady: () => void })
       });
       to = p.field;
       fade = 0;
-      start();
+      sync();
     });
     const offActivity = subscribeActivity(sync);
     const offPlayer = usePlayer.subscribe((s, prev) => s.status !== prev.status && sync());
     return () => {
       stop();
+      offQuality();
       offLevels();
       offPalette();
       offActivity();
       offPlayer();
+      gl.useProgram(null);
+      gl.deleteBuffer(mesh);
+      gl.deleteProgram(prog);
+      gl.deleteShader(vertex);
+      gl.deleteShader(fragment);
     };
   }, []);
 

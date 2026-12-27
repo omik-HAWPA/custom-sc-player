@@ -1,3 +1,4 @@
+import {useDesign} from "@/design/store";
 import { analyser } from "@/audio/engine";
 import { useSettings } from "@/state/settings";
 import { usePlayer } from "@/state/player";
@@ -143,10 +144,11 @@ function update() {
   const { reactiveSky, look } = useSettings.getState().prefs;
   const on = look.design === "studio" ? look.bgReact > 0 && look.bg !== "none" : reactiveSky;
   const s = usePlayer.getState().status;
-  const run = on && s === "playing" && getActivity() === "active";
+  const perf=useDesign.getState().design.perf;
+  const run = !perf.off&&!perf.save&&on && s === "playing" && getActivity() === "active";
   if (run && !frame) {
     lastTick = performance.now();
-    frame = window.setInterval(tick, 50);
+    frame = window.setInterval(tick,Math.max(50,1000/(Number(perf.fps)||144)));
   } else if (!run && frame) {
     window.clearInterval(frame);
     frame = 0;
@@ -159,6 +161,7 @@ function update() {
 export function initReactive() {
   usePlayer.subscribe((s, prev) => s.status !== prev.status && update());
   useSettings.subscribe((s, prev) => (s.prefs.reactiveSky !== prev.prefs.reactiveSky || s.prefs.look !== prev.prefs.look) && update());
+  useDesign.subscribe((s,p)=>{if(s.design.perf!==p.design.perf)update()});
   subscribeActivity(update);
   update();
 }

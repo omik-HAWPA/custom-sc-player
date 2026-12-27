@@ -9,9 +9,10 @@ import { useSettings } from "@/state/settings";
 import { useUi } from "@/state/ui";
 import { setViewValue } from "@/state/viewState";
 import SkinPicker from "../settings/SkinPicker";
+import WeatherPicker from "../settings/WeatherPicker";
 import Icon from "../ui/Icon";
 
-function Knob({ label, value, min, max, unit, onChange }: { label: string; value: number; min: number; max: number; unit: string; onChange: (v: number) => void }) {
+function Knob({ label, value, min, max, unit, onChange, disabled }: { label: string; value: number; min: number; max: number; unit: string; onChange: (v: number) => void; disabled?: boolean }) {
   return (
     <label className="s-knob block">
       <span className="r">
@@ -21,7 +22,7 @@ function Knob({ label, value, min, max, unit, onChange }: { label: string; value
           {unit}
         </b>
       </span>
-      <input type="range" min={min} max={max} step={1} value={value} onChange={(e) => onChange(Number(e.target.value))} style={{ "--p": `${((value - min) / (max - min)) * 100}%` } as CSSProperties} />
+      <input type="range" aria-label={label} disabled={disabled} min={min} max={max} step={1} value={value} onChange={(e) => onChange(Number(e.target.value))} style={{ "--p": `${((value - min) / (max - min)) * 100}%` } as CSSProperties} />
     </label>
   );
 }
@@ -50,6 +51,8 @@ export default function AppearancePopover() {
   const close = useUi((s) => s.setAppearance);
   const look = useSettings((s) => s.prefs.look);
   const saver = useSettings((s) => s.prefs.memorySaver);
+  const weather = useSettings((s) => s.prefs.weather);
+  const density = useSettings((s) => s.prefs.weatherDensity);
   const setPref = useSettings((s) => s.setPref);
   const open = useNav((s) => s.open);
   const toast = useUi((s) => s.showToast);
@@ -106,6 +109,11 @@ export default function AppearancePopover() {
             <span className="ml-auto text-[11px] text-[var(--s-dim)]">{kinds.find(([k]) => k === look.bg)?.[1]}</span>
           </div>
           <div className="mx-2 mb-3"><SkinPicker /></div>
+          <div className="s-lbl mx-2 mb-1.5">{t.weather}</div>
+          <div className="mx-2 mb-3">
+            <WeatherPicker />
+            <Knob label={t.weatherDensity} value={density} min={10} max={100} unit="%" disabled={weather === "off"} onChange={(v) => setPref("weatherDensity", v)} />
+          </div>
           <div className="s-lbl mx-2 mb-1.5">{t.background}</div>
           <div className="s-seg mx-2 mb-1">
             {kinds.map(([k, label]) => (

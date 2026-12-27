@@ -20,8 +20,8 @@
 .queue-tools > button:first-of-type { margin-left: auto; }
 .appearance-pop .s-seg:not(.skin-picker) button { padding-inline: 5px; white-space: nowrap; }
 .s-shell main .s-seg[role="tablist"] { flex-wrap: wrap; max-width: 100%; row-gap: 3px; }
-.skin-picker { gap: 2px; min-width: 222px; }
-.skin-picker button {
+.skin-picker, .weather-picker { gap: 2px; min-width: 222px; }
+.skin-picker button, .weather-picker button {
   display: flex;
   flex: 1 0 auto;
   height: 30px;
@@ -30,6 +30,8 @@
   justify-content: center;
   white-space: nowrap;
 }
+.weather-picker button.on svg { color: #b7deff; }
+.s-knob:has(input:disabled) { opacity: .48; pointer-events: none; }
 .skin-sample {
   width: 15px;
   height: 15px;
@@ -202,8 +204,18 @@ html[data-skin="glass"] button.paper-fill.rounded-md:hover > .card-frame,
 html[data-skin="glass"] .s-btn:not(.pri, .danger):hover { border-color: transparent; }
 
 /* A single transparent highlight floats over the controls without intercepting input. */
-.glass-drop {
+.glass-boundary {
   position: fixed;
+  pointer-events: none;
+  z-index: 9999;
+  display: block;
+}
+.glass-boundary.bounded {
+  overflow: clip;
+  clip-path: border-box;
+}
+.glass-drop {
+  position: absolute;
   inset: 0 auto auto 0;
   display: block;
   box-sizing: border-box;
@@ -241,7 +253,8 @@ html[data-skin="glass"] .s-btn:not(.pri, .danger):hover { border-color: transpar
 }
 .glass-drop.wide { border-radius: 17px; }
 /* TrackRow's old hover fill must not peek through the moving glass or its corners. */
-html[data-skin="glass"] [role="row"] { border-radius: 17px; }
+html[data-skin="glass"] [role="row"] { border-radius: 17px; overflow: clip; }
+html[data-skin="glass"] :is(.s-qi,.s-pin,.home-pick,.catalog-track) { overflow: clip; }
 html[data-skin="glass"] [role="row"]:hover { background-color: transparent; }
 .glass-drop.visible { opacity: 1; }
 .glass-drop.wide.visible { opacity: .8; }
@@ -300,8 +313,8 @@ html[data-skin="glass"] .settings-card button[role="radio"][aria-checked=true] {
 }
 .s-vol::-moz-range-track { height: 3px; border-radius: 2px; background: var(--s-faint); }
 .s-vol::-moz-range-progress { height: 3px; background: var(--muted); }
-.s-knob input::-moz-range-track { height: 3px; background: var(--s-faint); }
-.s-knob input::-moz-range-progress { height: 3px; background: var(--text); }
+.s-knob input::-moz-range-track, .vol-range::-moz-range-track { height: 3px; background: var(--s-faint); }
+.s-knob input::-moz-range-progress, .vol-range::-moz-range-progress { height: 3px; background: var(--text); }
 
 /* The native modal keeps keyboard focus and the glass highlight inside the update prompt. */
 dialog.update-prompt {

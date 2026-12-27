@@ -148,6 +148,9 @@ export interface Prefs {
   proxy: { mode: "auto" | "system" | "direct" | "custom" | "builtin"; url: string; username: string; v?: number };
   /** Independent of shared workshop backgrounds and colours. */
   skin: "studio" | "glass";
+  /** Local to this player so a workshop download never changes the weather. */
+  weather: "off" | "snow" | "rain";
+  weatherDensity: number;
   searchCatalog: Catalog;
   look: Look;
   /** the full screen player's spectrum */
@@ -206,7 +209,9 @@ export const PREFS_DEFAULTS: Prefs = {
   substituteTolerance: 3,
   noSubstitute: [],
   proxy: { mode: "auto", url: "", username: "", v: 2 },
-  skin: "studio",
+  skin: "glass",
+  weather: "off",
+  weatherDensity: 50,
   searchCatalog: "all",
   look: { design: "studio", bg: "liquid", bgFile: "", bgFileType: "", bgBlur: 14, bgDim: 72, bgReact: 40, panelOpacity: 58, panelBlur: 30, lite: false, accent: "", surface: "" },
   spectrum: { place: "cover", style: "bars", height: 120, color: "accent", mirror: true },
@@ -225,7 +230,9 @@ export const PREFS_DEFAULTS: Prefs = {
 export function withPrefDefaults(stored: Partial<Prefs> | undefined): Prefs {
   const p = { ...PREFS_DEFAULTS, ...stored };
   if (!isCatalog(p.searchCatalog)) p.searchCatalog = "all";
-  if (p.skin !== "glass") p.skin = "studio";
+  if (p.skin !== "studio" && p.skin !== "glass") p.skin = PREFS_DEFAULTS.skin;
+  if (p.weather !== "rain" && p.weather !== "snow") p.weather = "off";
+  if (!Number.isFinite(p.weatherDensity) || p.weatherDensity < 10 || p.weatherDensity > 100) p.weatherDensity = PREFS_DEFAULTS.weatherDensity;
   const proxy = { ...PREFS_DEFAULTS.proxy, ...stored?.proxy };
   // "system" was the default before "auto" existed: such settings move to the new default once (v marks it done)
   if (stored?.proxy && !stored.proxy.v) Object.assign(proxy, { v: 2, mode: proxy.mode === "system" ? "auto" : proxy.mode });

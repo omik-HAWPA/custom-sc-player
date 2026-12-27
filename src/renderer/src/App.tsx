@@ -1,6 +1,14 @@
+import Glass from "@/design/Glass";
+import WetGlass from "@/design/WetGlass";
+import { MiniPlayer } from "@/design/Deck";
+import "./styles/atelier.css";
+import { useStudio, useDesign } from "@/design/store";
+import { useT } from "@/i18n";
+import CatalogPlayer, { useCatalogPlayer } from "@/components/player/CatalogPlayer";
 import { lazy, Suspense } from "react";
 import { motion } from "framer-motion";
 import LivingBackdrop from "@/components/deco/LivingBackdrop";
+import Weather from "@/components/deco/Weather";
 import SvgDefs from "@/components/deco/SvgDefs";
 import NowPlaying from "@/components/player/NowPlaying";
 import AppearancePopover from "@/components/studio/AppearancePopover";
@@ -91,7 +99,13 @@ function Page() {
   const route = useNav((s) => s.route);
   return (
     // short screen transition (~180 ms)
-    <motion.div key={JSON.stringify(route)} className="h-full" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: "easeOut" }}>
+    <motion.div
+      key={JSON.stringify(route)}
+      className="h-full"
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.18, ease: "easeOut" }}
+    >
       <ScreenBoundary>
         <Suspense fallback={<div role="progressbar" className="h-0.5 w-1/3 bg-glow" />}>
           <ScreenFor route={route} />
@@ -107,12 +121,18 @@ function Page() {
  * the background shows in the middle.
  */
 export default function App() {
+  const preview = useStudio((s) => s.preview);
+  const a = useT().atelier;
+  const mode = useDesign((s) => s.design.mini.mode);
+  const footer = mode === "classic" || mode === "combined";
+  const external = useCatalogPlayer((s) => !!s.current);
   const full = useUi((s) => s.fullOpen);
   const sideQueue = useUi((s) => s.sideQueue);
   const posing = useUi((s) => s.posing);
   return (
     <>
       <SvgDefs />
+      <Glass />
       <LivingBackdrop />
       <TrackMenu />
       <PlaylistPicker />
@@ -123,20 +143,36 @@ export default function App() {
       <SkipNotice />
       {!posing && <UpdateNotice />}
       {!posing && !full && <ReportNotice />}
-      <div className={`s-shell relative z-10${sideQueue ? " with-queue" : ""}${full ? " full-open" : ""}`}>
+      <div
+        style={{ gridTemplateRows: external ? "44px minmax(0,1fr) auto" : footer ? undefined : "44px minmax(0,1fr) 0px" }}
+        className={`s-shell relative z-10${sideQueue ? " with-queue" : ""}${full ? " full-open" : ""}`}
+      >
         <StudioTitleBar />
         <StudioSidebar />
-        <main className="relative min-h-0 overflow-hidden">
-          {!posing && <Page />}
+        <main className="relative flex min-h-0 min-w-0 overflow-hidden">
+          <div className="studio-page min-w-0 min-h-0 flex-1" style={{ visibility: preview ? "hidden" : undefined }}>
+            {!posing && <Page />}
+          </div>
+          {!external && !posing && mode !== "classic" && <MiniPlayer />}
+          {preview && (
+            <button className="s-btn s-glass absolute left-2 top-3 z-30" onClick={() => useStudio.setState({ preview: false })}>
+              {a.back} · Esc
+            </button>
+          )}
           {!posing && <Toast />}
         </main>
         {sideQueue && <StudioQueue />}
-        <StudioPlayerBar />
+        {external ? <CatalogPlayer /> : footer && <StudioPlayerBar />}
         <NowPlaying />
       </div>
+      {!posing && (
+        <>
+          <Weather />
+          <WetGlass />
+        </>
+      )}
       <AppearancePopover />
       <Dialog />
     </>
   );
 }
-

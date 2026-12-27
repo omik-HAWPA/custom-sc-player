@@ -1,3 +1,4 @@
+import { appId } from "@shared/release";
 import { join } from "node:path";
 import { app, BrowserWindow, shell } from "electron";
 import type { EventMap, WindowActivity } from "@shared/ipc";
@@ -65,6 +66,15 @@ export function createMainWindow(opts: { startHidden: boolean; closeToTray: () =
     }
   });
 
+  // Packaged file pages have no web referrer. Identify this desktop client only on YouTube embed requests.
+  const owner = win.webContents.id;
+  win.webContents.session.webRequest.onBeforeSendHeaders({ urls: ["https://www.youtube.com/embed/*"] }, (req, done) => {
+    const headers = req.requestHeaders;
+    if (req.webContentsId === owner && req.resourceType === "subFrame" && !headers.Referer && !headers.referer)
+      headers.Referer = "https://" + appId.toLowerCase() + "/";
+    done({ requestHeaders: headers });
+  });
+
   // the window only ever shows the app itself; links go to the real browser
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https:\/\//.test(url)) void shell.openExternal(url);
@@ -93,6 +103,10 @@ export function createMainWindow(opts: { startHidden: boolean; closeToTray: () =
 
   if (DEV_URL) void win.loadURL(DEV_URL);
   // SKY_DEBUG_STORES=1 when run from the sources (not installed): the page puts its stores on window.__sc, for profiling
-  else void win.loadFile(join(import.meta.dirname, "../renderer/index.html"), !app.isPackaged && process.env.SKY_DEBUG_STORES === "1" ? { search: "sc-debug" } : undefined);
+  else
+    void win.loadFile(
+      join(import.meta.dirname, "../renderer/index.html"),
+      !app.isPackaged && process.env.SKY_DEBUG_STORES === "1" ? { search: "sc-debug" } : undefined,
+    );
   return win;
 }

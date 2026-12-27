@@ -208,10 +208,29 @@ export function holdTrack(): () => void {
 
 /** bumped on every start: a substitute found late for a track that is no longer current is not played */
 let starts = 0;
+let suspended = false;
+
+/** Cancel a pending start before handing playback to an embedded service, without losing the queue. */
+export function pauseForCatalog() {
+  if(remote)return;
+  window.clearTimeout(skipTimer);
+  const {status}=get();
+  if(status==="loading"){
+    ++starts;
+    suspended=true;
+    engine.stop();
+    set({status:"paused"});
+  }else if(status==="playing")engine.pause();
+}
+function resumeLocal() {
+  if(suspended) start(get().index,{resume:true,startAt:usePosition.getState().position});
+  else engine.play();
+}
 
 function start(index: number, opts: { autoplay?: boolean; startAt?: number; resume?: boolean } = {}) {
   const track = get().queue[index];
   if (!track) return;
+  suspended=false;
   const gen = ++starts;
   const autoplay = opts.autoplay ?? true;
   if (opts.resume) interruptListen();
@@ -555,9 +574,9 @@ export const player = {
     if (index < 0) return;
     if (status === "playing" || status === "loading") engine.pause();
     else if (status === "error") start(index);
-    else engine.play();
+    else resumeLocal();
   },
-  play: () => (remote ? remote.play() : engine.play()),
+  play: () => (remote ? remote.play() : resumeLocal()),
   pause: () => (remote ? remote.pause() : engine.pause()),
   next: () => (remote ? remote.next() : void advance(false)),
   /** Back to the start if more than 3 s in, otherwise the previous playable track. */

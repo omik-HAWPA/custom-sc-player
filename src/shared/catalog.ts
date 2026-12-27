@@ -24,7 +24,12 @@ export function catalogQuery(text: string) {
 }
 /** Accept only actual track pages. Discard tracking and sharing parameters. */
 export function spotifyTrackId(value: string) {
-  return value.trim().match(/^(?:https:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?track\/|spotify:track:)([a-zA-Z0-9]{22})\/?(?:[?#][^\s]*)?$/i)?.[1] ?? null;
+  return (
+    value
+      .trim()
+      .match(/^(?:https:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?track\/|spotify:track:)([a-zA-Z0-9]{22})\/?(?:[?#][^\s]*)?$/i)?.[1] ??
+    null
+  );
 }
 
 export function linkItem(value: string) {
@@ -35,6 +40,27 @@ export function linkItem(value: string) {
     if (url.protocol !== "https:" || !["music.youtube.com", "www.youtube.com", "youtube.com", "youtu.be"].includes(url.hostname)) return null;
     const video = url.hostname === "youtu.be" ? url.pathname.slice(1) : url.pathname === "/watch" ? url.searchParams.get("v") : null;
     if (video && /^[\w-]{11}$/.test(video)) return { title: "", artist: "", durationMs: null, ref: "youtube:" + video };
-  } catch { /* a text search */ }
+  } catch {
+    /* a text search */
+  }
   return null;
+}
+
+/** Rebuild the embed from a validated track id, never forward user-supplied query strings. */
+export function catalogEmbed(value: string) {
+  const ref = linkItem(value)?.ref;
+  if (ref?.startsWith("spotify:")) return { id: "spotify" as const, url: "https://open.spotify.com/embed/track/" + ref.slice(8) };
+  if (ref?.startsWith("youtube:"))
+    return { id: "youtube" as const, url: "https://www.youtube.com/embed/" + ref.slice(8) + "?autoplay=1&playsinline=1" };
+  try {
+    const url = new URL(value);
+    if (!/^https:\/\/(music|itunes)\.apple\.com$/.test(url.origin)) return null;
+    const match = url.pathname.match(/^\/([a-z]{2})\/(album|song)\/(?:[^/]+\/)?(\d{1,20})\/?$/);
+    if (!match) return null;
+    const song = match[2] === "song" ? match[3] : url.searchParams.get("i");
+    if (!song || !/^\d{1,20}$/.test(song)) return null;
+    return { id: "apple" as const, url: "https://embed.music.apple.com" + url.pathname + (match[2] === "song" ? "" : "?i=" + song) };
+  } catch {
+    return null;
+  }
 }
