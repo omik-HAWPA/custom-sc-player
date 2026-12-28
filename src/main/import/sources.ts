@@ -1,4 +1,5 @@
 import { net } from "electron";
+import { appleTracks } from "@shared/catalogTracks";
 import type { ImportItem, ImportList, ImportService } from "@shared/types";
 import { chromeUserAgent, ScError } from "../soundcloud";
 import { m } from "../i18n";
@@ -431,6 +432,13 @@ export async function resolveItem(item: ImportItem): Promise<ImportItem> {
   const [service, id] = item.ref.split(":");
   // YouTube's ids have "-" and "_" too
   if (!id || !/^[A-Za-z0-9_-]{1,40}$/.test(id)) throw new ScError("unknown", "bad track link");
+  if (service === "apple" && /^[a-z]{2}\d{1,20}$/.test(id)) {
+    const params = new URLSearchParams({country:id.slice(0,2),id:id.slice(2),entity:"song"});
+    const response = await net.fetch("https://itunes.apple.com/lookup?"+params,{credentials:"omit",signal:AbortSignal.timeout(8000)});
+    const track = response.ok && appleTracks(await response.json())[0];
+    if (!track) throw new ScError("not_found","Apple Music");
+    return {title:track.title,artist:track.artist,durationMs:track.durationMs};
+  }
   if (service === "spotify") return spotifyTrack(id);
   if (service === "yandex") return yandexTrack(id);
   if (service === "youtube") return youtubeTrack(id);

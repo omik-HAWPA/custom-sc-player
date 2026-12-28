@@ -11,6 +11,7 @@ export function duration(ms: number) {
 
 /** "1.2.0" → "v1.2", "2.0.0" → "v2", "1.2.3" → "v1.2.3" (release names) */
 export function shortVersion(semver: string) {
+  if(semver.includes("-"))return "v"+semver;
   const [major = "0", minor = "0", patch = "0"] = semver.split(".");
   return `v${major}${patch !== "0" ? `.${minor}.${patch}` : minor !== "0" ? `.${minor}` : ""}`;
 }

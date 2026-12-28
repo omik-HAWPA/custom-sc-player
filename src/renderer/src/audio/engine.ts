@@ -268,7 +268,7 @@ function maybeCrossfade() {
   to.applyLevel();
   void to.load(next.track, { autoplay: true, streamId: next.streamId }).then((ok) => {
     preparing = false;
-    if (!ok || from !== active || from.audio.paused) {
+    if (!ok || from !== active || from.audio.paused || events?.peekNext()?.track !== next.track) {
       if (to !== active) to.stop();
       return;
     }
@@ -296,7 +296,8 @@ function maybeCrossfade() {
 
 // ---- public -------------------------------------------------------------------------------------------------------
 
-export const currentTime = () => active.audio.currentTime;
+import {staging,demoTime} from "@/lib/stage";
+export const currentTime = () => staging?demoTime.seconds:active.audio.currentTime;
 /** whose stream the current deck plays (the track's own id, or a substitute upload's) */
 export const activeStreamId = () => active.streamId;
 

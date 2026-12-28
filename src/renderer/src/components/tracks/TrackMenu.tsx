@@ -7,6 +7,7 @@ import { call } from "@/lib/sky";
 import { useNav } from "@/state/nav";
 import { isLocalTrack, type Playlist, type Track } from "@shared/types";
 import { useAuth } from "@/state/auth";
+import {dislike,useBlocked} from "@/state/taste";
 import { toggleLike, useLikes } from "@/state/likes";
 import { player, substituteFor, useSubs } from "@/state/player";
 import { useRoom } from "@/state/room";
@@ -32,7 +33,7 @@ export default function TrackMenu() {
   useLayoutEffect(() => {
     if (!menu || !ref.current) return;
     const r = ref.current.getBoundingClientRect();
-    setPos({ left: Math.min(menu.x, window.innerWidth - r.width - 8), top: Math.min(menu.y, window.innerHeight - r.height - 8) });
+    setPos({ left: Math.max(8,Math.min(menu.x, window.innerWidth - r.width - 8)), top: Math.max(8,Math.min(menu.y, window.innerHeight - r.height - 8)) });
     ref.current.querySelector<HTMLButtonElement>("button")?.focus();
   }, [menu]);
 
@@ -53,6 +54,9 @@ export default function TrackMenu() {
   }, [menu, close]);
 
   const track = menu?.track;
+  const catalog = menu?.catalog;
+  const title = track?.title ?? catalog?.title;
+  const disliked=useBlocked(track??undefined);
   const signedIn = useAuth((s) => s.status?.mode === "session");
   const localLikes = useSettings((s) => s.prefs.localLikes);
   // the menu opened on a page of a playlist of your own: it can take the track out
@@ -83,19 +87,18 @@ export default function TrackMenu() {
     ];
   };
   // in a listening room the queue is the room's: the host adds to it, the others suggest
-  const queueItems: { icon: IconName; label: string; run: () => void }[] = !track
-    ? []
-    : roomHost === null
-      ? [
-          { icon: "playNext", label: t.playNext, run: () => player.playNext(track) },
-          { icon: "queue", label: t.addToQueue, run: () => player.addToQueue(track) },
-        ]
-      : roomHost
-        ? [
-            { icon: "playNext", label: t.roomPlayNext, run: () => player.playNext(track) },
-            { icon: "queue", label: t.roomAddToQueue, run: () => player.addToQueue(track) },
-          ]
-        : [{ icon: "users", label: t.roomSuggest, run: () => player.addToQueue(track) }];
+  const queueItems: { icon: IconName; label: string; run: () => void }[] = [];
+  if (track || catalog) {
+    if (roomHost !== false) queueItems.push({
+      icon: "playNext", label: roomHost ? t.roomPlayNext : t.playNext,
+      run: () => track ? player.playNext(track) : catalog?.run("next"),
+    });
+    queueItems.push({
+      icon: roomHost === false ? "users" : "queue",
+      label: roomHost === null ? t.addToQueue : roomHost ? t.roomAddToQueue : t.roomSuggest,
+      run: () => track ? player.addToQueue(track) : catalog?.run("queue"),
+    });
+  }
   const fromOwnList: { icon: IconName; label: string; run: () => void }[] =
     track && ownList
       ? [
@@ -115,7 +118,8 @@ export default function TrackMenu() {
     : [
         // a room can't play it (nobody else has the file)
         ...(roomHost === null ? queueItems : []),
-        ...(localLikes ? [{ icon: "heart" as IconName, label: likes.has(track.id) ? t.unlike : t.like, run: () => void toggleLike(track) }] : []),
+        {icon:"dislike",label:disliked?t.unblockSong:t.dislikeSong,run:()=>dislike(track)},
+        ...(localLikes ? [{ icon: "heart" as IconName, label: !disliked && likes.has(track.id) ? t.unlike : t.like, run: () => void toggleLike(track) }] : []),
         { icon: "plus", label: t.addToPlaylist, run: () => openPicker(track) },
         ...fromOwnList,
         { icon: "external", label: t.localShowInFolder, run: () => void call("local:show", track.id) },
@@ -126,13 +130,20 @@ export default function TrackMenu() {
           run: () => void call("local:remove", track.id).then(() => queryClient.invalidateQueries({ queryKey: ["local-tracks"] })),
         },
       ];
-  const items: { icon: IconName; label: string; run: () => void; danger?: boolean }[] = !track
+  const items: { icon: IconName; label: string; run: () => void; danger?: boolean }[] = catalog
+    ? [
+        ...queueItems,
+        { icon: "plus", label: t.addToPlaylist, run: () => catalog.run("add") },
+        { icon: "device", label: t.catalogOriginal, run: () => catalog.run("original") },
+      ]
+    : !track
     ? []
     : isLocalTrack(track.id)
       ? localItems
       : [
         ...queueItems,
-        ...(signedIn || localLikes ? [{ icon: "heart" as IconName, label: likes.has(track.id) ? t.unlike : t.like, run: () => void toggleLike(track) }] : []),
+        {icon:"dislike",label:disliked?t.unblockSong:t.dislikeSong,run:()=>dislike(track)},
+        ...(signedIn || localLikes ? [{ icon: "heart" as IconName, label: !disliked && likes.has(track.id) ? t.unlike : t.like, run: () => void toggleLike(track) }] : []),
         // playlists of your own: on SoundCloud signed in, on this computer otherwise
         { icon: "plus" as IconName, label: t.addToPlaylist, run: () => openPicker(track) },
         ...fromOwnList,
@@ -174,16 +185,16 @@ export default function TrackMenu() {
         <motion.div
           ref={ref}
           role="menu"
-          aria-label={track?.title}
+          aria-label={title}
           onKeyDown={onKey}
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, transition: { duration: 0.08 } }}
           transition={{ duration: 0.12 }}
-          className="float-card paper-fill sketch sketch-thin fixed z-[60] min-w-56 max-w-80 rounded-md py-1.5 shadow-[4px_6px_0_rgba(0,0,0,0.5)]"
+          className="float-card paper-fill sketch sketch-thin fixed z-[60] min-w-56 max-w-80 max-h-[calc(100vh-20px)] overflow-y-auto rounded-md p-1.5 shadow-[4px_6px_0_rgba(0,0,0,0.5)]"
           style={{ ...pos, transformOrigin: "top left" }}
         >
-          <div className="truncate px-3 pb-1.5 pt-0.5 font-type text-xs text-muted">{track?.title}</div>
+          <div className="truncate px-3 pb-1.5 pt-0.5 font-type text-xs text-muted">{title}</div>
           {items.map((item) => (
             <button
               key={item.label}

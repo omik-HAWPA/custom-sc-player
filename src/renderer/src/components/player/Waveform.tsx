@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { Track } from "@shared/types";
+import { drawSeek } from "./seekArt";
+import { useDesign } from "@/design/store";
 import { useWaveform } from "@/api/queries";
 import { currentTime } from "@/audio/engine";
 import { useT } from "@/i18n";
@@ -91,7 +93,11 @@ export default function Waveform({ track, height = 44, big = false, white = fals
   const t = useT();
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const { data } = useWaveform(track.waveformUrl);
+  const options = useDesign(s => s.design.timeline);
+  const {style,animate}=options;
+  const phase=useRef(0);
+  const canvasHeight = style==="cat" ? options.size+Math.ceil(options.size*.12) : height;
+  const { data } = useWaveform(style === "wave" ? track.waveformUrl : null);
   const durationS = usePlayer((s) => s.duration) || track.durationMs / 1000;
   const playing = usePlayer((s) => s.status === "playing" || s.status === "loading");
   const position = usePosition((s) => s.position);
@@ -109,7 +115,10 @@ export default function Waveform({ track, height = 44, big = false, white = fals
     const wrap = wrapRef.current;
     if (!canvas || !wrap) return;
     const ctx = canvas.getContext("2d")!;
-    const peaks = data ?? placeholder(track.id);
+    const cat = style === "cat";
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const peaks = data ?? (style === "wave" ? placeholder(track.id) : []);
+    let lastBeat = -1, lastTick=0;
     const played = document.createElement("canvas");
     const rest = document.createElement("canvas");
     let dpr = 1;
@@ -127,7 +136,7 @@ export default function Waveform({ track, height = 44, big = false, white = fals
     const paint = () => {
       dpr = window.devicePixelRatio || 1;
       w = Math.max(1, Math.round(wrap.clientWidth * dpr));
-      h = Math.max(1, Math.round(height * dpr));
+      h = Math.max(1, Math.round(canvasHeight * dpr));
       canvas.width = played.width = rest.width = w;
       canvas.height = played.height = rest.height = h;
       const bar = big ? 3 : 2;
@@ -138,6 +147,7 @@ export default function Waveform({ track, height = 44, big = false, white = fals
       const accentRgb = white ? "255, 255, 255" : studio ? cssColor("--accent-rgb") : "242, 220, 26";
       glow = white || studio ? `rgb(${accentRgb})` : cssColor("--glow");
       shadow = `rgba(${accentRgb}, 0.8)`;
+      if (style !== "wave") { dirty = true; return; }
       paintBars(played.getContext("2d")!, peaks, w, h, dpr, { color: glow, alpha: 1, halo: `rgba(${accentRgb}, ${white ? 0.25 : studio ? 0.35 : 0.45})` }, track.id, bar, gap);
       paintBars(rest.getContext("2d")!, peaks, w, h, dpr, { color: studio ? "#8e8e98" : "#6b55c8", alpha: studio ? 0.45 : 0.55, halo: null }, track.id, bar, gap);
       dirty = true;
@@ -146,14 +156,22 @@ export default function Waveform({ track, height = 44, big = false, white = fals
     const frame = (now: number) => {
       raf = 0;
       const { playing: moving, durationS: total } = live.current;
+      const animated = cat && animate && moving && !motion.matches;
+      if(animated && lastTick) phase.current+=Math.min(125,now-lastTick);
+      lastTick=animated?now:0;
+      const beat=animated?Math.floor(phase.current/35):-1;
       if (now - lastFrame >= FRAME_MS || dirty) {
         const time = drag.current ?? currentTime();
         const x = Math.round(total > 0 ? (Math.min(time, total) / total) * w : 0);
-        if (x !== lastX || dirty) {
+        if (x !== lastX || dirty || beat !== lastBeat) {
+          lastBeat = beat;
           lastX = x;
           lastFrame = now;
           dirty = false;
           ctx.clearRect(0, 0, w, h);
+          if (style !== "wave") {
+            drawSeek(ctx, w, h, x, dpr, glow, options, phase.current);
+          } else {
           ctx.drawImage(rest, 0, 0);
           if (x > 0) ctx.drawImage(played, 0, 0, x, h, 0, 0, x, h);
           if (x > 0) {
@@ -165,11 +183,12 @@ export default function Waveform({ track, height = 44, big = false, white = fals
             ctx.shadowBlur = 0;
             ctx.shadowColor = "transparent";
           }
+          }
         }
       }
       // dragging: every frame; playing: wake up when the playhead has moved by about a pixel
       if (drag.current !== null) schedule();
-      else if (moving) later(total > 0 ? Math.max(FRAME_MS, (total * 1000) / w) : 250);
+      else if (moving) later(animated ? 35 : total > 0 ? Math.max(FRAME_MS, (total * 1000) / w) : 250);
     };
 
     const later = (ms: number) => {
@@ -225,7 +244,7 @@ export default function Waveform({ track, height = 44, big = false, white = fals
       offPalette();
       offDesign();
     };
-  }, [data, track.id, height, big, white]);
+  }, [data, track.id, canvasHeight, big, white, style, animate, options]);
 
   // play/pause, a seek or a new duration: redraw (and keep going while playing)
   useEffect(() => kick.current(), [position, playing, durationS]);
@@ -268,6 +287,7 @@ export default function Waveform({ track, height = 44, big = false, white = fals
     <div
       ref={wrapRef}
       role="slider"
+      data-seek-style={style}
       tabIndex={0}
       aria-label={t.seek}
       aria-valuemin={0}
@@ -275,10 +295,12 @@ export default function Waveform({ track, height = 44, big = false, white = fals
       aria-valuenow={Math.round(position)}
       aria-valuetext={`${fmt(position * 1000)} / ${fmt(durationS * 1000)}`}
       className="group relative w-full cursor-pointer touch-none rounded-sm"
-      style={{ height }}
+      style={{ height:canvasHeight }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onLostPointerCapture={() => { drag.current = null; kick.current(); }}
+      onPointerCancel={() => { drag.current = null; setHover(null); kick.current(); }}
       onPointerLeave={() => setHover(null)}
       onKeyDown={onKey}
     >

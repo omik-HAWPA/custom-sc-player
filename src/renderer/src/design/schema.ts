@@ -1,5 +1,17 @@
 // One bounded schema drives the editor, persistence and portable preset validation.
 export const schema = {
+  timeline: {
+    style: { value: "wave", options: ["wave", "slider", "cat"] },
+    animate: { value: true },
+    size:{value:40,min:24,max:60,step:2},
+    trail:{value:true},
+    thickness:{value:100,min:40,max:145,step:5},
+    speed:{value:100,min:10,max:200,step:5},
+    waves:{value:100,min:0,max:200,step:5},
+    bob:{value:55,min:0,max:100,step:1},
+    brightness:{value:100,min:30,max:145,step:5},
+    opacity:{value:100,min:0,max:100,step:1},
+  },
   mini: {
     mode: { value: "classic", options: ["classic", "sidebar", "floating", "compact", "combined"] },
     side: { value: "right", options: ["right", "left"] },
@@ -35,6 +47,7 @@ export const schema = {
     lyrics: { value: false },
   },
   glass: {
+    material: { value: "classic", options: ["classic","apple","fluid","crystal","soft","experimental"] },
     enabled: { value: false },
     opacity: { value: 30, min: 0, max: 100, step: 1 },
     blur: { value: 14, min: 0, max: 65, step: 1 },
@@ -65,6 +78,16 @@ export const schema = {
     inset: { value: 16, min: 0, max: 100, step: 1 },
   },
   light: {
+    travel: {value:"fluid",options:["classic","smooth","fluid","elastic","spring","morph","fade","static"]},
+    duration: {value:320,min:80,max:1000,step:10},
+    inertia: {value:45,min:0,max:100,step:1},
+    elasticity: {value:46,min:0,max:100,step:1},
+    stretch: {value:55,min:0,max:100,step:1},
+    deformation: {value:38,min:0,max:100,step:1},
+    recovery: {value:100,min:20,max:250,step:5},
+    damping: {value:62,min:0,max:100,step:1},
+    velocity: {value:60,min:0,max:150,step:1},
+    bending: {value:45,min:0,max:100,step:1},
     glint: { value: true },
     power: { value: 65, min: 0, max: 100, step: 1 },
     size: { value: 180, min: 10, max: 600, step: 1 },
@@ -241,7 +264,7 @@ export const schema = {
     shadow: { value: 12, min: 0, max: 40, step: 1 },
     fade: { value: 14, min: 0, max: 48, step: 1 },
     glass: { value: false },
-    animation: { value: "classic", options: ["classic", "scroll", "fade", "blur", "scale", "slide", "color", "words", "mix", "off"] },
+    animation: { value: "smooth", options: ["classic", "smooth", "wave", "glow", "mist", "scroll", "fade", "blur", "scale", "slide", "color", "words", "mix", "off"] },
     speed: { value: 100, min: 10, max: 300, step: 1 },
     duration: { value: 440, min: 0, max: 1800, step: 10 },
     ease: { value: 65, min: 0, max: 100, step: 1 },

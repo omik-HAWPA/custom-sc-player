@@ -17,12 +17,8 @@ export function send<K extends keyof EventMap>(win: BrowserWindow | null, channe
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
-/**
- * Frameless window, with the app icon. The caption buttons are Windows' own (Window Controls Overlay), made fully transparent: the page
- * draws its marker-style buttons underneath, while Windows keeps dragging, double-click to maximize and the Windows 11
- * Snap Layouts flyout working on the real maximize button.
- */
-export function createMainWindow(opts: { startHidden: boolean; closeToTray: () => boolean; quitting: () => boolean }) {
+/** Custom controls use the existing window actions. Native caption buttons remain an option for Windows Snap Layouts. */
+export function createMainWindow(opts: { nativeCaption: boolean; startHidden: boolean; closeToTray: () => boolean; quitting: () => boolean }) {
   const isMac = process.platform === "darwin";
   const win = new BrowserWindow({
     width: 1240,
@@ -38,7 +34,7 @@ export function createMainWindow(opts: { startHidden: boolean; closeToTray: () =
     // drawn buttons are the real ones instead (WindowButtons without the overlay)
     ...(isMac
       ? { trafficLightPosition: { x: 14, y: 12 } }
-      : process.platform === "win32"
+      : process.platform === "win32" && opts.nativeCaption
         ? { titleBarOverlay: { color: "#00000000", symbolColor: "#00000000", height: TITLEBAR_HEIGHT } }
         : { frame: false }),
     webPreferences: {

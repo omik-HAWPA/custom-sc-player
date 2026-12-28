@@ -27,7 +27,7 @@ interface Layer extends Want {
  * track's cover — goes on top invisible, waits until it has loaded, fades in over ~1.2 s, and only then the old one
  * underneath goes away: nothing ever snaps.
  */
-export default function LivingBackdrop() {
+export default function LivingBackdrop({sample}:{sample?:string}={}) {
   const look = useSettings((s) => shownLook(s.prefs));
   const full = useUi((s) => s.fullOpen);
   const bg = useDesign((s) => (full ? s.design.fullBg : s.design.bg)),
@@ -36,7 +36,7 @@ export default function LivingBackdrop() {
   const saver = useSettings((s) => s.prefs.memorySaver) || perf.off || perf.save;
   const track = useCurrentTrack();
   const cover = track?.artworkUrl ? artwork(track.artworkUrl, "t500x500") : null;
-  const want: Want =
+  const want: Want = sample?{key:sample,kind:'image',src:sample}:
     look.bg === "liquid" && !perf.off
       ? { key: "liquid", kind: "liquid", src: "" }
       : look.bg === "cover" && cover

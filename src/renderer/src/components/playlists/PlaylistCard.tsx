@@ -25,14 +25,14 @@ function PlaylistCard({ playlist, index }: { playlist: Playlist; index: number }
       style={{ rotate: `${TILTS[index % TILTS.length]}deg` }}
     >
       <div key={glitch} className={`card-frame ${glitch ? "rgb-glitch" : ""}`} aria-hidden="true" />
-      <div className="aspect-square w-full overflow-hidden rounded-sm bg-[var(--sky)]">
+      <div className="playlist-art aspect-square w-full overflow-hidden rounded-sm bg-[var(--sky)]">
         <PlaylistCover playlist={playlist} size="t300x300" />
       </div>
-      <div className="min-w-0 px-0.5">
-        <div className="line-clamp-2 text-[0.95rem] font-medium leading-snug text-text">{playlist.title}</div>
+      <div className="playlist-meta w-full min-w-0 px-0.5">
+        <div className="line-clamp-2 [overflow-wrap:anywhere] text-[0.95rem] font-medium leading-snug text-text">{playlist.title}</div>
         <div className="mt-1 truncate font-type text-xs text-muted">
           {playlist.isAlbum ? `${t.album} · ` : ""}
-          {playlist.user.username} · {t.tracks(playlist.trackCount)}
+          {playlist.user.username?.trim() && <><span className="truncate">{playlist.user.username}</span> · </>}{t.tracks(playlist.trackCount)}
         </div>
       </div>
     </button>

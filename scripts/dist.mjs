@@ -26,6 +26,7 @@ if (process.platform === "darwin") {
 } else if (process.platform === "linux") {
   builder("--linux", "AppImage", "deb", "--x64", `-c.appImage.artifactName=sc-player-${short}-x86_64.\${ext}`, `-c.deb.artifactName=sc-player-${short}-amd64.\${ext}`);
 } else {
+  run("node", ["scripts/shortcut-icon.mjs"]);
   builder("--win", "nsis", "portable", `-c.nsis.artifactName=sc-player-setup-${short}.\${ext}`, `-c.portable.artifactName=sc-player-portable-${short}.\${ext}`);
 }
 console.log(`\nsc player ${short} (${version}) → dist/`);

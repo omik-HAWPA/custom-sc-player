@@ -1,3 +1,4 @@
+import {staging,demoTime} from "@/lib/stage";
 import { useDesign } from "@/design/store";
 import { useUi } from "@/state/ui";
 import { useEffect, useRef } from "react";
@@ -40,6 +41,10 @@ const peaks = new WeakMap<Float32Array, number>();
 
 /** the spectrum in BANDS log-spaced bands (40 Hz – 14 kHz), each 0..1, relative to the recent loudest (auto gain) */
 export function spectrum(node: AnalyserNode, buf: Uint8Array<ArrayBuffer>, out: Float32Array) {
+  if(staging){
+    for(let i=0;i<out.length;i++)out[i]=.38+.17*Math.sin(i*.48+demoTime.seconds*3)+.19*Math.cos(i*.76-demoTime.seconds*4.3);
+    return;
+  }
   node.getByteFrequencyData(buf);
   const hz = node.context.sampleRate / node.fftSize;
   let loudest = 0;

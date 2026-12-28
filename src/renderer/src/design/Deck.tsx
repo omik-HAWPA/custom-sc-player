@@ -1,3 +1,4 @@
+import {Dislike,Mix} from "@/components/player/Taste";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Track } from "@shared/types";
 import { useT } from "@/i18n";
@@ -17,11 +18,10 @@ import { bound, layout, parts, type Part, type Values, type Box } from "./model"
 
 function Transport({ mini: m }: { mini?: Values["mini"] }) {
   const t = useT(),
-    repeat = usePlayer((s) => s.repeat),
-    shuffle = usePlayer((s) => s.shuffle);
+    repeat = usePlayer((s) => s.repeat);
   return (
     <div className="deck-transport">
-      {(!m || m.shuffle) && <IconButton icon="shuffle" label={t.shuffle} on={shuffle} onClick={player.toggleShuffle} />}
+      {(!m || m.shuffle) && <Mix />}
       {(!m || m.previous) && <IconButton icon="prev" label={t.previous} onClick={player.prev} />}
       {(!m || m.play) && <StudioPlay />}
       {(!m || m.next) && <IconButton icon="next" label={t.next} onClick={player.next} />}
@@ -87,7 +87,7 @@ function Actions({ track, mini: m }: { track: Track; mini?: Values["mini"] }) {
   const white = useSettings((s) => s.prefs.spectrum.color === "white");
   return (
     <div className="flex items-center justify-center">
-      {(!m || m.like) && <LikeButton track={track} white={white} />}
+      {(!m || m.like) && <><LikeButton track={track} white={white} /><Dislike track={track}/></>}
       {(!m || m.add) && <AddToPlaylistButton track={track} />}
     </div>
   );
@@ -131,6 +131,7 @@ export function MiniPlayer() {
       ref={el}
       aria-label={t.atelier.mini}
       style={style}
+      data-collapsed={m.collapse}
       data-edge={x < 50 ? "left" : "right"}
       className={"studio-mini " + (m.glass ? "mini-glass s-glass " : "") + (overlay ? "overlay " : "") + (m.auto && !m.pin ? "autohide" : "")}
     >
@@ -186,7 +187,7 @@ export function MiniPlayer() {
       {!track ? (
         <div className="grid flex-1 place-content-center text-muted">{t.nothingPlaying}</div>
       ) : m.collapse ? (
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="mini-summary flex min-w-0 items-center gap-2">
           <button className="min-w-0 flex-1 truncate" onClick={show}>
             {track.title}
           </button>

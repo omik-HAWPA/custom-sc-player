@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { RENDERER_DEFAULTS, withPrefDefaults, type Prefs, type RendererState } from "@shared/ipc";
+import {staging} from "@/lib/stage";
 import { call } from "@/lib/sky";
 
 interface SettingsStore extends RendererState {
@@ -14,11 +15,11 @@ export const useSettings = create<SettingsStore>((set, get) => ({
   hydrate: (state) => set({ ...RENDERER_DEFAULTS, ...state, prefs: withPrefDefaults(state.prefs) }),
   save: (patch) => {
     set(patch);
-    void call("store:set", patch);
+    if(!staging)void call("store:set", patch);
   },
   setPref: (key, value) => {
     const prefs = { ...get().prefs, [key]: value };
     set({ prefs });
-    void call("store:set", { prefs });
+    if(!staging)void call("store:set", { prefs });
   },
 }));

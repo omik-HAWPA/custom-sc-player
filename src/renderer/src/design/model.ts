@@ -110,6 +110,16 @@ export function normalize(input?: unknown): Design {
   };
 }
 export const original = normalize();
+
+/** Switching effects remembers each effect's tuning without changing text layout or colours. */
+export function lyricEffect(d: Design, next: string): Pick<Design,"lyrics"|"motions"> {
+  const {animation, speed, duration, ease, strength}=d.lyrics;
+  const motions={...d.motions,[animation]:{speed,duration,ease,strength}};
+  const lyrics=cleanGroup("lyrics",{...d.lyrics,animation:next});
+  const defaults=original.lyrics;
+  const profile=motions[lyrics.animation]??defaults;
+  return {lyrics:{...lyrics,speed:profile.speed,duration:profile.duration,ease:profile.ease,strength:profile.strength},motions};
+}
 export const panes: Partial<Values["glass"]>[] = [
   {},
   { blur: 3, opacity: 12, dim: 6, tintPower: 5 },

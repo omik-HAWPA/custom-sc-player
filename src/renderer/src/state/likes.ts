@@ -1,3 +1,4 @@
+import {blocked,useBlocked,unblock} from "./taste";
 import { create } from "zustand";
 import type { Track } from "@shared/types";
 import { queryClient } from "@/api/queries";
@@ -57,10 +58,15 @@ export function initLikes() {
   });
 }
 
-export const useLiked = (id: number | undefined) => useLikes((s) => id !== undefined && s.ids.has(id));
+export function useLiked(track: Track) {
+ const denied=useBlocked(track);
+ const value=useLikes(s=>s.ids.has(track.id));
+ return !denied && value;
+}
 
 export async function toggleLike(track: Track) {
   const before = useLikes.getState().ids;
+  if(blocked(track)){unblock(track);if(before.has(track.id))return}
   const liked = !before.has(track.id);
   const ids = new Set(before);
   if (liked) ids.add(track.id);

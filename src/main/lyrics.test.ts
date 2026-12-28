@@ -16,7 +16,7 @@ Object.assign(globalThis, { lyricsMock: mock });
 const hooks = registerHooks({
   resolve(specifier, ctx, next) {
     if (specifier === "electron") return { shortCircuit: true, url: "data:text/javascript,export const {app,net}=globalThis.lyricsMock" };
-    if (specifier.startsWith("./") && !specifier.endsWith(".ts")) return next(specifier + ".ts", ctx);
+    if ((specifier.startsWith("./") || specifier.startsWith("../shared/")) && !specifier.endsWith(".ts")) return next(specifier + ".ts", ctx);
     return next(specifier, ctx);
   },
 });
@@ -122,4 +122,89 @@ test("a stalled community provider can be abandoned", async () => {
   const result = within(new Promise<never>(() => {}), controller.signal);
   controller.abort();
   assert.equal(await result, null);
+});
+
+test("timing follows a pure slowdown but is removed for incompatible edits",async()=>{
+ const initial=api.lyricOptions();
+ api.lyricOptions({...initial,only:"lrclib"});
+ const urls:string[]=[];
+ mock.net.fetch=async url=>{
+   urls.push(decodeURIComponent(url));
+   return url.includes("/search")&&!/slowed|remix/i.test(url)?Response.json([raw]):missing();
+ };
+ const l=await api.lyricsFor({...q(210),title:"Test (Slowed + Reverb)",durationMs:144000});
+ assert.ok(urls[0]?.includes("Slowed"));
+ assert.equal(l?.fitted?.scale,1.2);
+ assert.ok(Math.abs((l?.synced?.[0]?.t||0)-2.436)<.001);
+ const edit=await api.lyricsFor({...q(211),title:"Test (Remix)",durationMs:185000});
+ assert.equal(edit?.synced,null);
+ assert.equal(edit?.plain,"Check");
+ api.lyricOptions(initial);
+});
+test("multiple sources, preview, offline choice and source selection use the correct track",async()=>{
+ const initial=api.lyricOptions();
+ const urls:string[]=[];
+ mock.net.fetch=async url=>{
+   urls.push(url);
+   if(url.includes("itunes.apple.com"))return Response.json({results:[{trackId:22,trackName:"Test",artistName:"Example",trackTimeMillis:120000}]});
+   if(url.includes("apple-music/lyrics?id=22"))return Response.json({elrc:"[00:02.03]<00:02.03>One <00:02.55>two<00:03.00>"});
+   if(url.includes("lrclib.net/api/search"))return Response.json([raw]);
+   return missing();
+ };
+ const hits=await api.searchLyrics("Example Test",q(212));
+ assert.equal(hits[0]?.source,"paxsenix");
+ assert.equal(hits[0]?.words,true);
+ assert.equal(hits[0]?.match,100);
+ assert.equal(hits[0]?.preview,"One two");
+ assert.equal(hits[1]?.source,"lrclib");
+ assert.equal(await api.pickLyrics(213,hits[0]!,false),null);
+ assert.equal((await api.pickLyrics(212,hits[0]!,false))?.source,"paxsenix");
+ urls.length=0;
+ api.clearLyrics();
+ assert.equal((await api.lyricsFor(q(212)))?.source,"paxsenix");
+ assert.equal(urls.length,0);
+ const filtered=await api.searchLyrics("Example Test",q(214),"lrclib");
+ assert.equal(filtered.length,1);
+ assert.ok(urls.every(s=>s.includes("lrclib.net")));
+ assert.equal((await api.lyricsFor(q(215)))?.source,"paxsenix");
+ api.lyricOptions(initial);
+});
+test("unapproved catalogue requests stay off and a failure never hides a valid result",async()=>{
+ const orig=api.lyricOptions();
+ const urls:string[]=[];
+ mock.net.fetch=async url=>{
+   urls.push(url);
+   if(url.includes("lrclib.net/api/get"))return Response.json(raw);
+   if(url.includes("itunes.apple"))throw Error("offline");
+   return missing();
+ };
+ api.lyricOptions({...orig,off:[]});
+ assert.equal((await api.lyricsFor(q(216)))?.source,"lrclib");
+ assert.ok(!urls.some(url=>/\/(qq|kugou|netease|deezer)\//.test(url)));
+ api.lyricOptions(orig);
+});
+test("automatic lyrics can be disabled without losing manual searches, picks, or own lyrics",async()=>{
+ const initial=api.lyricOptions();
+ try{
+   api.lyricOptions({...initial,automatic:false,only:"lrclib"});
+   let calls=0;
+   mock.net.fetch=async url=>{
+     calls++;
+     return url.includes("lrclib.net/api/search")?Response.json([raw]):missing();
+   };
+   assert.equal(await api.lyricsFor(q(230)),null);
+   assert.equal(calls,0);
+   const [item]=await api.searchLyrics("Example Test",q(230),"lrclib");
+   assert.equal(item?.preview,"Check");
+   assert.ok(calls>0);
+   assert.equal((await api.pickLyrics(230,item!,false))?.source,"lrclib");
+   api.setOwnLyrics(q(231),"Local words");
+   const before=calls;
+   for(const automatic of [true,false]){
+     api.lyricOptions({...initial,automatic});
+     assert.equal((await api.lyricsFor(q(230)))?.source,"lrclib");
+     assert.equal((await api.lyricsFor(q(231)))?.source,"own");
+     assert.equal(calls,before);
+   }
+ }finally{api.lyricOptions(initial)}
 });

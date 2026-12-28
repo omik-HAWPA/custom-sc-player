@@ -1,3 +1,4 @@
+import { songClick } from "@/lib/songClick";
 import { useMemo, type ReactNode } from "react";
 import { artwork, type Playlist, type Track } from "@shared/types";
 import { useFeed, useLikes, usePlaylists } from "@/api/queries";
@@ -146,7 +147,7 @@ function Recent({ tracks }: { tracks: Track[] }) {
           <button
             type="button"
             key={track.id}
-            onClick={() => (on ? player.toggle() : player.playFrom(tracks, i, STATIC))}
+            onClick={songClick(()=>on?player.toggle():player.playFrom(tracks,i,STATIC,true))}
             aria-label={`${on && playing ? t.pause : t.play}: ${track.title}`}
             className="group min-w-0 text-left"
           >

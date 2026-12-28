@@ -1,7 +1,7 @@
 import { isCatalog, type Catalog, type CatalogResult, type ExternalCatalog } from "./catalog.ts";
 import type { SearchKind } from "./provider";
 import type { Friends, Message, ModRoles, Room, RoomOp, RoomState, SocialStatus, SocialTrack, SocialUpdate, WsPage, WsReported, WsSort, WsThemeFull, SharedPlaylist } from "./social";
-import type { AppErrorInfo, ImportItem, ImportList, ImportMatch, Lyrics, LyricsHit, LyricsSyncStatus, Page, Playlist, QueueSource, Resolved, SavedProfile, StreamInfo, SyncRequest, SyncResult, Track, TrackDetails, User, LyricsForReview, LyricsDecided, LyricsSuggestionState, SteamWallpaper, SyncStatus, AccountDevice } from "./types";
+import type { SourceOptions, SourceInfo, LyricRequest, Provider, AppErrorInfo, ImportItem, ImportList, ImportMatch, Lyrics, LyricsHit, LyricsSyncStatus, Page, Playlist, QueueSource, Resolved, SavedProfile, StreamInfo, SyncRequest, SyncResult, Track, TrackDetails, User, LyricsForReview, LyricsDecided, LyricsSuggestionState, SteamWallpaper, SyncStatus, AccountDevice } from "./types";
 
 /**
  * The one contract between main and renderer. main registers a handler for every InvokeMap channel, preload exposes
@@ -106,8 +106,10 @@ export type PopupCorner = "bottom-right" | "top-right" | "bottom-left" | "top-le
 /** Everything on the Settings screen. main reads the parts it acts on (tray, autostart, hotkeys, notifications). */
 export interface Prefs {
   /** when the list runs out (repeat off), keep playing similar tracks */
+  doubleClickTrack: boolean;
   autopilot: boolean;
   /** the window's ✕ hides it to the tray instead of quitting */
+  nativeCaption: boolean;
   closeToTray: boolean;
   startWithWindows: boolean;
   /** started with Windows: stay in the tray */
@@ -186,7 +188,9 @@ export type Language = "auto" | "en" | "ru";
 export const EQ_BANDS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const;
 
 export const PREFS_DEFAULTS: Prefs = {
+  doubleClickTrack: false,
   autopilot: true,
+  nativeCaption: false,
   closeToTray: true,
   startWithWindows: false,
   startMinimized: true,
@@ -316,8 +320,10 @@ export interface InvokeMap {
   /** `deep`: read more search pages (the user asked for another upload and the first search found too few) */
   "data:alternatives": (trackId: number, deep?: boolean) => Track[];
   /** the words of a track across enabled sources, null when none were found */
-  "lyrics:get": (q: { trackId: number; artist: string; title: string; durationMs: number }) => Lyrics | null;
-  "lyrics:search": (text: string) => LyricsHit[];
+  "lyrics:get": (q: LyricRequest) => Lyrics | null;
+  "lyrics:search": (text: string, q?:LyricRequest, source?:Provider|"auto") => LyricsHit[];
+  "lyrics:options": (change?:SourceOptions, key?:string, approvedClient?:string) => SourceInfo;
+  "lyrics:clear": () => void;
   /** Remember a specific search result. Replacing local words requires an explicit confirmation. */
   "lyrics:pick": (trackId: number, hit: LyricsHit, replaceOwn: boolean) => Lyrics | null;
   /** the user's own words for a track (plain, or LRC with times); null takes them away. The words now, or null to look again */
@@ -372,7 +378,6 @@ export interface InvokeMap {
   /** one of those tracks looked for on SoundCloud (a track link is read first) */
   "import:match": (item: ImportItem) => ImportMatch;
   "catalog:search": (id: ExternalCatalog, text: string, language: "en" | "ru") => CatalogResult;
-  "catalog:spotify": (text: string) => string | null;
   "data:search": (query: string, kind: SearchKind, cursor: string | null) => Page<Track> | Page<Playlist> | Page<User>;
   "data:suggest": (query: string) => string[];
   "data:stream": (trackId: number) => StreamInfo;
@@ -635,6 +640,8 @@ export const INVOKE_CHANNELS = [
   "data:alternatives",
   "lyrics:get",
   "lyrics:search",
+  "lyrics:options",
+  "lyrics:clear",
   "lyrics:pick",
   "lyrics:setOwn",
   "lyrics:suggest",
@@ -666,7 +673,6 @@ export const INVOKE_CHANNELS = [
   "import:vkBookmark",
   "import:match",
   "catalog:search",
-  "catalog:spotify",
   "data:search",
   "data:suggest",
   "data:stream",

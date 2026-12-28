@@ -1,3 +1,6 @@
+import {SourceSettings} from "@/components/settings/SourceSettings";
+import {Blacklist,SmartSettings} from "@/components/settings/TasteSettings";
+import {SettingsFrame} from "@/design/SettingsFrame";
 import Studio from "@/design/Studio";
 import { useEffect, useState, type FormEvent } from "react";
 import { PREFS_DEFAULTS, type AppInfo, type HotkeyAction, type NetCheck } from "@shared/ipc";
@@ -297,7 +300,7 @@ function Diagnostics() {
 
 /** Settings. Everything is saved at once; main applies what it is responsible for (tray, autostart, shortcuts). */
 /** The settings in tabs, so nothing is far down a long page; the tab stays while the app runs. */
-type Tab = "playback" | "look" | "app" | "hidden" | "friends" | "network" | "account";
+type Tab = "sources"|"smart"|"blocks"|"playback" | "look" | "app" | "hidden" | "friends" | "network" | "account";
 
 export default function Settings() {
   const t = useT();
@@ -305,6 +308,9 @@ export default function Settings() {
   const tabs: [Tab, string][] = [
     ["playback", t.secPlayback],
     ["look", t.secAppearance],
+    ["smart",t.smartShuffle],
+    ["blocks",t.blacklistTitle],
+    ["sources",t.musicTools.tab],
     ["app", t.settingsApp],
     ["hidden", t.secHidden],
     ["friends", t.messengerSettings],
@@ -330,14 +336,21 @@ export default function Settings() {
   ];
 
   return (
-    <Screen label={t.settings}>
+    <SettingsFrame look={tab==="look"}><Screen label={t.settings}>
       <ScreenTitle meta={`${t.version} ${__APP_VERSION__}`}>{t.settings.toLowerCase()}</ScreenTitle>
 
-      <Tabs options={tabs} value={tab} onChange={setTab} label={t.settings} className="mb-6" />
-
+      <Tabs options={tabs} value={tab} onChange={setTab} label={t.settings} className="mb-6 taste-tabs" />
+      {tab==="smart"&&<SmartSettings/>}
+      {tab==="blocks"&&<Blacklist/>}
+      {tab==="sources"&&<SourceSettings/>}
       {tab === "playback" && (
         <>
           <Section title={t.secPlayback}>
+            <Row label={t.trackActivation} hint={t.trackActivationHint}>
+              <Choice label={t.trackActivation} value={prefs.doubleClickTrack?"double":"single"}
+                options={[["single",t.trackSingle],["double",t.trackDouble]]}
+                onChange={v=>setPref("doubleClickTrack",v==="double")}/>
+            </Row>
             <Row label={t.localLikes} hint={t.localLikesHint}>
               <Toggle on={prefs.localLikes} onChange={(v) => setPref("localLikes", v)} label={t.localLikes} />
             </Row>
@@ -416,6 +429,11 @@ export default function Settings() {
             </Row>
           </Section>
           <Section title={t.secWindow}>
+            {window.sky.platform === "win32" && (
+              <Row label={t.nativeCaption} hint={t.nativeCaptionHint}>
+                <Toggle on={prefs.nativeCaption} onChange={(v) => setPref("nativeCaption", v)} label={t.nativeCaption} />
+              </Row>
+            )}
             <Row label={t.closeButton} hint={t.closeHint}>
               <Choice
                 label={t.closeButton}
@@ -548,6 +566,6 @@ export default function Settings() {
           </Section>
         </>
       )}
-    </Screen>
+    </Screen></SettingsFrame>
   );
 }

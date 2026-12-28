@@ -1,3 +1,4 @@
+import {Dislike,Mix} from "@/components/player/Taste";
 import CoverRing from "./CoverRing";
 import { useSettings } from "@/state/settings";
 import { useState, type CSSProperties } from "react";
@@ -53,7 +54,7 @@ export function LikeButton({ track, white = false }: { track: Track; white?: boo
   const canLike = useCanLike();
   // files from this computer: only with likes kept here
   const local = useSettings((s) => s.prefs.localLikes);
-  const liked = useLiked(track.id);
+  const liked = useLiked(track);
   if (!canLike || (isLocalTrack(track.id) && !local)) return null;
   return (
     <IconButton
@@ -127,7 +128,6 @@ export default function PlayerBar() {
   const substituted = !!track && !!sound && sound.id !== track.id;
   const go = useNav((s) => s.go);
   const repeat = usePlayer((s) => s.repeat);
-  const shuffle = usePlayer((s) => s.shuffle);
   const error = usePlayer((s) => (s.status === "error" ? s.error : null));
   const durationS = usePlayer((s) => s.duration);
   const queueOpen = useUi((s) => s.queueOpen);
@@ -168,14 +168,14 @@ export default function PlayerBar() {
             <span className="font-type text-sm text-muted">{t.nothingPlaying}</span>
           )}
         </div>
-        {track && <LikeButton track={track} />}
+        {track && <><LikeButton track={track} /><Dislike track={track}/></>}
       </div>
 
       {/* transport + waveform */}
       <div className="flex min-w-0 flex-col items-stretch gap-1">
         <div className="flex items-center justify-center gap-2">
           {/* in a listening room: no shuffle or repeat (the host's queue), tracks changed by the host only */}
-          <IconButton icon="shuffle" label={t.shuffle} on={shuffle && !inRoom} aria-pressed={shuffle} onClick={player.toggleShuffle} disabled={inRoom} />
+          <Mix disabled={inRoom} />
           <IconButton icon="prev" label={t.previous} onClick={player.prev} disabled={roomMember} />
           <PlayButton />
           <IconButton icon="next" label={t.next} onClick={player.next} disabled={roomMember} />

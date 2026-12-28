@@ -1,3 +1,4 @@
+import {useList} from "@/state/taste";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { QueueSource, Track } from "@shared/types";
@@ -24,7 +25,7 @@ interface Props {
 export default function TrackList({ tracks: all, source, hasMore = false, loadingMore = false, onLoadMore, label }: Props) {
   const t = useT();
   // blocked artists and hidden keywords (Settings) are left out
-  const tracks = useVisibleTracks(all);
+  const tracks = useList(useVisibleTracks(all),source.kind==="playlist"?"list":source.kind==="feed"||label===t.similarTracks?"feed":"other");
   const scroller = useScrollElement();
   const listRef = useRef<HTMLDivElement>(null);
   const [margin, setMargin] = useState(0);
@@ -34,10 +35,11 @@ export default function TrackList({ tracks: all, source, hasMore = false, loadin
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list || !scroller) return;
-    const measure = () => setMargin(list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop);
+    const measure = () => setMargin((list.firstElementChild ?? list).getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop);
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(scroller.firstElementChild ?? scroller);
+    ro.observe(list);
     return () => ro.disconnect();
   }, [scroller]);
 
@@ -65,13 +67,13 @@ export default function TrackList({ tracks: all, source, hasMore = false, loadin
       const target = tracks[index];
       if (!target || !canPlay(target)) return;
       if (target.id === usePlayer.getState().queue[usePlayer.getState().index]?.id) return player.toggle();
-      player.playFrom(tracks, index, source);
+      player.playFrom(tracks, index, source,true);
     },
     [tracks, source],
   );
 
   return (
-    <div ref={listRef} role="grid" aria-label={label} aria-rowcount={tracks.length}>
+    <div ref={listRef} className="track-pane" role="grid" aria-label={label} aria-rowcount={tracks.length}>
       <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
         {items.map((item) => {
           const track = tracks[item.index]!;

@@ -1,6 +1,12 @@
 import { create } from "zustand";
 import type { Track } from "@shared/types";
 
+export type CatalogIntent = "play" | "add" | "next" | "queue" | "original";
+type TrackMenuTarget = { track: Track; catalog?: never } | {
+  track?: never;
+  catalog: { title: string; run: (intent: CatalogIntent) => void };
+};
+
 interface UiStore {
   queueOpen: boolean;
   toggleQueue(): void;
@@ -26,7 +32,8 @@ interface UiStore {
   openFull(): void;
   closeFull(): void;
   /** the track context menu (right click / menu key on a row) */
-  menu: { x: number; y: number; track: Track } | null;
+  menu: ({ x: number; y: number } & TrackMenuTarget) | null;
+  openCatalogMenu(x: number, y: number, title: string, run: (intent: CatalogIntent) => void): void;
   openMenu(x: number, y: number, track: Track): void;
   closeMenu(): void;
   /** "Add to playlist" picker for this track */
@@ -83,6 +90,7 @@ export const useUi = create<UiStore>((set) => ({
   closeFull: () => set({ fullOpen: false }),
   menu: null,
   openMenu: (x, y, track) => set({ menu: { x, y, track } }),
+  openCatalogMenu: (x, y, title, run) => set({ menu: { x, y, catalog: { title, run } } }),
   closeMenu: () => set({ menu: null }),
   picker: null,
   openPicker: (track) => set({ picker: track }),

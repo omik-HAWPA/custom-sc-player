@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import {PREFS_DEFAULTS} from "@shared/ipc";
+import {SpectrumSettings} from "@/components/player/Spectrum";
 import { useT } from "@/i18n";
 import { useSettings } from "@/state/settings";
 import { useUi } from "@/state/ui";
@@ -6,7 +8,8 @@ import { useCurrentTrack } from "@/state/player";
 import { ask, askText } from "@/state/dialog";
 import { Toggle } from "@/components/settings/Controls";
 import { schema } from "./schema";
-import { bound, cleanGroup, layout, panePreset, recipe, shower, snowfall, type Field, type Group, type Pane } from "./model";
+import { LyricPresets } from "@/components/player/LyricMotion";
+import { bound, cleanGroup, lyricEffect, layout, panePreset, recipe, shower, snowfall, type Field, type Group, type Pane } from "./model";
 import { apply, change, readPreset, remember, snapshot, useDesign, useStudio, type Saved } from "./store";
 
 function FieldControl({ label, f, v, set }: { label: string; f: Field; v: Field["value"]; set: (value: Field["value"]) => void }) {
@@ -106,6 +109,7 @@ function Chips({ names, choose }: { names: string; choose: (i: number) => void }
 function Presets() {
   const t = useT(),
     a = t.atelier,
+    legacy=useDesign(s=>s.legacy),
     presets = useDesign((s) => s.presets);
   const input = useRef<HTMLInputElement>(null);
   const toast = useUi((s) => s.showToast);
@@ -125,6 +129,7 @@ function Presets() {
   };
   return (
     <>
+      {legacy&&<div className="studio-chips"><button className="s-btn" onClick={()=>apply(legacy)}>Original Legacy</button><button className="s-btn" onClick={()=>download(legacy)}>{a.export} JSON</button></div>}
       <Chips
         names={a.looks}
         choose={(i) => {
@@ -210,6 +215,7 @@ function Presets() {
 
 const groups = Object.keys(schema) as Group[];
 const hints = {
+  timeline: "hintTimeline",
   mini: "hintMini",
   glass: "hintGlass",
   light: "hintGlass",
@@ -233,8 +239,7 @@ export default function Studio() {
     [query, filter] = useState(""),
     [area, target] = useState(0),
     [fullBg, background] = useState(false);
-  const d = useDesign((s) => s.design),
-    preview = useStudio((s) => s.preview);
+  const d = useDesign((s) => s.design);
   const skin = useSettings((s) => s.prefs.skin),
     weather = useSettings((s) => s.prefs.weather),
     pref = useSettings((s) => s.setPref);
@@ -251,6 +256,7 @@ export default function Studio() {
       back();
     };
   }, []);
+  useEffect(()=>{useStudio.setState({area,fullBg,scene:open||"glass"})},[area,fullBg,open]);
   const q = query.trim().toLowerCase();
   const pane = d.areas[area] ?? d;
   const glass = (patch: Partial<Pane>) => {
@@ -269,22 +275,14 @@ export default function Studio() {
     const set = (k?: string, v?: Field["value"]) => {
       const value = cleanGroup(g, k ? { ...values, [k]: v } : undefined);
       if (g === "lyrics" && (!k || k === "animation")) {
-        const { speed, duration, ease, strength, animation } = d.lyrics;
-        const defaults = cleanGroup("lyrics");
-        const selected = cleanGroup("lyrics", value);
-        const motions = k ? { ...d.motions, [animation]: { speed, duration, ease, strength } } : {};
-        const profile = motions[selected.animation] ?? defaults;
-        change({
-          lyrics: { ...selected, speed: profile.speed, duration: profile.duration, strength: profile.strength, ease: profile.ease },
-          motions,
-        });
+        change(k ? lyricEffect(d,String(v)) : {lyrics:cleanGroup("lyrics"),motions:{}});
       } else if (optic)
         glass({ glass: { ...pane.glass, enabled: true }, [g]: g === "glass" && k && k !== "enabled" ? { ...value, enabled: true } : value });
       else if (g === "bg") change({ [bg ? "fullBg" : "bg"]: { ...value, ...(k && k !== "custom" ? { custom: true } : {}) } });
       else change({ [g]: value, ...(g === "mini" && (!k || k === "vertical" || k === "side") ? { point: null } : {}) });
     };
     return (
-      <section key={g} className="studio-group">
+      <section key={g} className="studio-group" onFocusCapture={()=>{if(q)useStudio.setState({scene:g})}}>
         <button
           className="studio-head"
           aria-expanded={!!q || open === g}
@@ -299,6 +297,7 @@ export default function Studio() {
         {(q || open === g) && (
           <div className="studio-params" key={g + (optic ? area : bg ? "full" : "")}>
             <p>{labels[hints[g]]}</p>
+            {g==="lyrics"&&<LyricPresets/>}
             {optic && (
               <>
                 <div className="studio-chips">
@@ -337,7 +336,10 @@ export default function Studio() {
                     </>
                   )}
                 </div>
-                {g === "glass" && <Chips names={a.glassPresets} choose={(i) => glass(panePreset(i))} />}
+                {g === "glass" && <Chips names={a.glassPresets} choose={(i) => {
+                  const recipe=panePreset(i);
+                  glass({glass:{...recipe.glass,material:pane.glass.material},light:{...pane.light,glint:recipe.light.glint,outer:recipe.light.outer,inner:recipe.light.inner,rim:recipe.light.rim,power:recipe.light.power}});
+                }} />}
               </>
             )}
             {g === "bg" && (
@@ -450,9 +452,7 @@ export default function Studio() {
       <div className="studio-top">
         <strong>{a.studio}</strong>
         <input type="search" value={query} placeholder={a.search} aria-label={a.search} onChange={(e) => filter(e.target.value)} />
-        <button className="s-btn" onClick={() => useStudio.setState({ preview: !preview })}>
-          {a.hide}
-        </button>
+
       </div>
       {!q && (
         <section className="studio-group">
@@ -468,6 +468,9 @@ export default function Studio() {
         </section>
       )}
       {items}
+      {(!q||t.spectrum.toLowerCase().includes(q))&&<section className="studio-group">
+      <button className="studio-head" aria-expanded={open==="spectrum"} onClick={()=>expand(open==="spectrum"?"":"spectrum")}>{t.spectrum}<span>{open==="spectrum"?"−":"＋"}</span></button>
+      {open==="spectrum"&&<div className="studio-params"><SpectrumSettings/><button className="s-btn mt-2" onClick={()=>pref("spectrum",PREFS_DEFAULTS.spectrum)}>↺ {a.resetSection}</button></div>}</section>}
       {q && !items.some(Boolean) && <p className="p-3">{t.noResults}</p>}
     </div>
   );

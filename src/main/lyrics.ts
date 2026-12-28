@@ -2,21 +2,16 @@ import { setTimeout as wait } from "node:timers/promises";
 import { LyricsCache, within } from "./lyrics-cache";
 import { join } from "node:path";
 import { app, net } from "electron";
-import type { Lyrics, LyricsHit } from "@shared/types";
+import type { Lyrics, LyricsHit, Provider,SourceOptions,LyricRequest } from "@shared/types";
+import { randomUUID } from "node:crypto";
+import { adjust, betterKey, canUse, compare, options, remote, report, type Result } from "./lyric-sources";
+import { clean, norm } from "../shared/taste";
 import { parseTtml } from "./ttml";
 import { normalize, primaryArtist } from "./soundcloud/match";
 import { JsonFile } from "./store/json-file";
 import { log } from "./system/log";
 
-/**
- * Song words, from three open sources tried in turn:
- * 1. Better Lyrics (betterlyrics.org, used with its author's permission): often timed word by word. Without a key it
- *    answers only songs already in its cache, so a miss is quick and normal;
- * 2. Unison (Better Lyrics' community catalog), searched by name: small, mostly timed word by word;
- * 3. LRCLIB (lrclib.net: free, open, no key), synced line by line when available.
- * Looked up by artist, title and length; SoundCloud titles are noisy ("Artist - Title (Official Video) [prod. X]"),
- * so a few cleaned-up variants are tried. What the user picks by hand is remembered per track.
- */
+// Only explicit selections survive clearing the automatic result cache.
 const API = "https://lrclib.net/api";
 const UA = () => `sc player/${app.getVersion()} (https://github.com/waterlilo/sc-player)`;
 
@@ -31,12 +26,7 @@ interface Raw {
   syncedLyrics: string | null;
 }
 
-export interface LyricsQuery {
-  trackId: number;
-  artist: string;
-  title: string;
-  durationMs: number;
-}
+export type LyricsQuery=LyricRequest;
 
 /** LRCLIB said "busy" (503): that step is skipped, and a search that found nothing is not remembered. */
 class Busy extends Error {}
@@ -79,6 +69,7 @@ async function get<T>(path: string, params: Record<string, string | number>, sig
       await wait(1500 * (attempt + 1), undefined, { signal });
       continue;
     }
+    report("lrclib",res.status);
     if (res.status === 404) return null;
     // a miss by artist and title makes LRCLIB ask other sources, and it answers 503 when they don't come through in
     // time: a miss all the same (only the free-text search's 503 means LRCLIB itself is busy)
@@ -131,15 +122,6 @@ export function cleanTitle(title: string) {
     .trim();
 }
 
-/** Without anything in brackets, as written: what to search by (a normalized name has lost its й and ё). */
-const unbracketed = (s: string) =>
-  s
-    .replace(/[([{][^)\]}]*[)\]}]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-/** Without anything in brackets, for comparing: "Судно (Борис Рыжий)" and "Судно (Sudno)" are both "судно". */
-const bare = (s: string) => normalize(unbracketed(s));
-
 /** Name pairs to try, most likely first: "Artist - Title" read from the title, then the credits as they are. */
 function variants(q: LyricsQuery): { artist: string; title: string }[] {
   const title = cleanTitle(q.title);
@@ -153,48 +135,6 @@ function variants(q: LyricsQuery): { artist: string; title: string }[] {
   if (dash && normalize(dash[2]!).includes(normalize(primaryArtist(q.artist)))) out.push({ artist: dash[2]!.trim(), title: cleanTitle(dash[1]!) });
   const seen = new Set<string>();
   return out.filter((v) => v.artist && v.title && !seen.has(`${v.artist}|${v.title}`) && seen.add(`${v.artist}|${v.title}`));
-}
-
-/**
- * The best record of the same song: the title must match (brackets aside) and the length be within 4 s — within 2 s
- * when the artist doesn't match by name (another alphabet: "молчат дома" / "Molchat Doma"). Synced words first.
- */
-function closest(list: Raw[], durationMs: number, want: { artist: string; title: string }): Raw | null {
-  const title = bare(want.title);
-  const artist = normalize(primaryArtist(want.artist));
-  const ok = list.filter((r) => {
-    const t = bare(r.trackName);
-    if (!title || !t || !(t === title || t.includes(title) || title.includes(t))) return false;
-    const a = normalize(r.artistName);
-    const sameArtist = !!artist && (a.includes(artist) || artist.includes(a));
-    const off = durationMs ? Math.abs(r.duration * 1000 - durationMs) : 0;
-    return off <= (sameArtist ? 4000 : 2000) && (sameArtist || durationMs > 0);
-  });
-  const rank = (r: Raw) => (r.syncedLyrics ? 0 : r.plainLyrics ? 1 : 2) * 1e6 + Math.abs(r.duration * 1000 - durationMs);
-  return ok.sort((a, b) => rank(a) - rank(b))[0] ?? null;
-}
-
-/**
- * Last resort: the same song by the same artist at another length — a remix, a sped-up or slowed upload, a longer
- * intro. Its timing would be wrong, so only its words come along, as plain text (the player follows them roughly and
- * the listener can align them by a click).
- */
-function otherVersion(list: Raw[], want: { artist: string; title: string }): Raw | null {
-  const title = bare(want.title);
-  const artist = normalize(primaryArtist(want.artist));
-  if (!title || !artist) return null;
-  const ok = list.filter((r) => {
-    const t = bare(r.trackName);
-    const a = normalize(r.artistName);
-    return !r.instrumental && !!(r.plainLyrics?.trim() || r.syncedLyrics) && !!t && (t === title || t.includes(title) || title.includes(t)) && !!a && (a.includes(artist) || artist.includes(a));
-  });
-  return ok.sort((a, b) => (b.plainLyrics?.length ?? 0) - (a.plainLyrics?.length ?? 0))[0] ?? null;
-}
-
-/** A record's words without their times. */
-function wordsOnly(r: Raw): Lyrics {
-  const l = toLyrics(r);
-  return { ...l, synced: null, plain: l.plain ?? l.synced?.map((x) => x.text).join("\n") ?? null };
 }
 
 // ---- Better Lyrics and Unison --------------------------------------------------------------------------------------
@@ -227,16 +167,19 @@ async function betterLyrics(v: { artist: string; title: string }, seconds: numbe
   url.searchParams.set("a", v.artist);
   url.searchParams.set("d", String(seconds));
   try {
-    const res = await net.fetch(url.href, { headers: { "User-Agent": UA(), Accept: "application/json" }, signal });
+    const key=betterKey();
+    const res = await net.fetch(url.href, { headers: { "User-Agent": UA(), Accept: "application/json",...(key?{"X-API-Key":key}:{}) },redirect:"error", signal });
+    report("betterlyrics",res.status);
     if (res.status === 429) {
       betterQuietUntil = Date.now() + Math.max(1, Number(res.headers.get("retry-after")) || 30) * 1000;
       return null;
     }
-    // 401: not in its cache (keys aren't handed out), 404 / 422: nothing
+    // A public cache miss can return 401 or 404.
     if (!res.ok) return null;
     const body = (await res.json()) as { ttml?: unknown };
     return typeof body.ttml === "string" ? fromTtml(body.ttml, v.artist, v.title, "betterlyrics") : null;
   } catch {
+    if(!signal.aborted)report("betterlyrics",0);
     return null;
   }
 }
@@ -254,6 +197,7 @@ async function unisonHits(text: string, signal: AbortSignal): Promise<UnisonHit[
   const search = new URL(`${UNISON}/lyrics/search`);
   search.searchParams.set("q", text.slice(0, 200));
   const res = await net.fetch(search.href, { headers: { "User-Agent": UA(), Accept: "application/json" }, signal });
+  report("unison",res.status);
   if (res.status === 404) return [];
   if (!res.ok) throw new Error(`Unison ${res.status}`);
   const hits = ((await res.json()) as { data?: UnisonHit[] }).data ?? [];
@@ -268,32 +212,25 @@ async function unisonRecord(hit: Pick<LyricsHit, "id" | "artist" | "title">, sig
   return typeof data?.lyrics === "string" ? fromTtml(data.lyrics, hit.artist, hit.title, "unison", hit.id) : null;
 }
 
-/** Automatic matches require both credits and a compatible duration. */
-async function unison(v: { artist: string; title: string }, durationMs: number, signal: AbortSignal): Promise<Lyrics | null> {
-  try {
-    const hits = await unisonHits(`${v.artist} ${unbracketed(v.title)}`, signal);
-    const title = bare(v.title);
-    const artist = normalize(primaryArtist(v.artist));
-    const ok = hits.filter((h) => {
-      const t = bare(h.song);
-      if (!t || !(t === title || t.includes(title) || title.includes(t))) return false;
-      const a = normalize(h.artist);
-      const sameArtist = !!artist && (a.includes(artist) || artist.includes(a));
-      const off = durationMs ? Math.abs(h.duration * 1000 - durationMs) : 0;
-      return sameArtist && off <= 3000;
-    });
-    const best = ok.sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0))[0];
-    return best ? await unisonRecord({ id: best.id, artist: best.artist, title: best.song }, signal) : null;
-  } catch {
-    return null;
-  }
-}
-
 // ---- remembered answers ------------------------------------------------------------------------------------------
 
 const found = new LyricsCache();
 // Older versions saved the LRCLIB id as a number. Keep those picks readable.
-type RecordPick = Pick<LyricsHit, "id" | "source" | "artist" | "title">;
+type RecordPick = Pick<LyricsHit, "id" | "source" | "artist" | "title" | "token"> & {snapshot?:Lyrics};
+const choices=new Map<string,{trackId:number;lyric:Lyrics}>();
+type Entry={id:number;at:number;lyric:Lyrics};
+let cache:JsonFile<{entries:Entry[]}>|undefined;
+const disk=()=>cache??=new JsonFile<{entries:Entry[]}>(join(app.getPath("userData"),"lyric-results.json"),{entries:[]},1200);
+export function clearLyrics(){
+  found.clear();
+  choices.clear();
+  disk().patch({entries:[]});
+}
+export function lyricOptions(change?:SourceOptions,key?:string,client?:string){
+  const info=options(change,key,client);
+  if(change)clearLyrics();
+  return info;
+}
 type Picks = { byTrack: Record<string, number | RecordPick> };
 let picks: JsonFile<Picks> | null = null;
 const pickFile = () => (picks ??= new JsonFile<Picks>(join(app.getPath("userData"), "lyrics-picks.json"), { byTrack: {} }, 1000));
@@ -358,7 +295,10 @@ export const setCommunityLyrics = (fn: Community) => (community = fn);
 /** Someone's timed words, signed with their name. */
 export const communityLyrics = (q: { artist: string; title: string }, lrc: string, by: string): Lyrics => ({ ...ownLyrics(q, lrc), source: "community", by });
 /** Look the words up again next time (approved ones changed). */
-export const forgetLyrics = (trackId: number) => found.delete(trackId);
+export const forgetLyrics = (trackId: number) => {
+  found.delete(trackId);
+  disk().patch({entries:disk().get().entries.filter(e=>e.id!==trackId)});
+};
 
 /** The user's own words for a track (`text` null: back to what's found). The words now shown, or null to look again. */
 export function setOwnLyrics(q: { trackId: number; artist: string; title: string }, text: string | null): Lyrics | null {
@@ -385,6 +325,7 @@ export async function lyricsFor(q: LyricsQuery): Promise<Lyrics | null> {
 }
 
 async function record(pick: number | RecordPick, signal: AbortSignal): Promise<Lyrics | null> {
+  if(typeof pick!=="number"&&pick.snapshot)return pick.snapshot;
   if (typeof pick !== "number" && pick.source === "unison") return unisonRecord(pick, signal);
   const id = typeof pick === "number" ? pick : pick.id;
   const raw = await get<Raw>(`/get/${id}`, {}, signal);
@@ -392,75 +333,135 @@ async function record(pick: number | RecordPick, signal: AbortSignal): Promise<L
   return toLyrics(raw);
 }
 
-/** Keep the preferred sources first, but bound their wait and cancel unnecessary work on success. */
-async function lookUp(q: LyricsQuery, signal: AbortSignal): Promise<Lyrics | null> {
-  let failed: Error | undefined;
-  const start = <T>(run: () => Promise<T | null>): Promise<T | null> =>
-    run().catch((err: Error) => {
-      failed = err;
-      return null;
-    });
-  const picked = pickFile().get().byTrack[String(q.trackId)];
-  if (picked) {
-    const result = await start(() => record(picked, AbortSignal.any([signal, AbortSignal.timeout(3500)])));
-    if (result) return result;
+async function lookUp(q:LyricsQuery,signal:AbortSignal){
+  const pick=pickFile().get().byTrack[String(q.trackId)];
+  if(pick){
+    const result=await within(record(pick,signal),AbortSignal.any([signal,AbortSignal.timeout(3000)]));
+    if(result)return result;
   }
-
-  const seconds = Math.round(q.durationMs / 1000);
-  const all = variants(q);
-  const first = all[0] ?? { title: q.title.trim(), artist: q.artist.trim() };
-  const priority = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
-  const made = community ? within(community(q.trackId), priority) : Promise.resolve(null);
-  const better = all.slice(0, 2).map((v) => betterLyrics(v, seconds, priority));
-  const fromUnison = first.title ? unison(first, q.durationMs, priority) : null;
-
-  const pool: Raw[] = [];
-  const search = async (params: Record<string, string>, want: { artist: string; title: string }) => {
-    const list = (await get<Raw[]>("/search", params, signal)) ?? [];
-    pool.push(...list);
-    return closest(list, q.durationMs, want);
-  };
-  const lookups: Promise<Raw | null>[] = [];
-  for (const v of all) {
-    if (seconds) lookups.push(start(() => get<Raw>("/get", { artist_name: v.artist, track_name: v.title, duration: seconds }, signal)));
-    lookups.push(start(() => search({ track_name: v.title, artist_name: v.artist }, v)));
-  }
-  const title = unbracketed(first.title);
-  if (title && first.artist) lookups.push(start(() => search({ q: `${first.artist} ${title}` }, first)));
-  if (title) lookups.push(start(() => search({ track_name: title }, first)));
-
-  const approved = await made;
-  if (approved) return communityLyrics(q, approved.lrc, approved.by);
-  for (const attempt of [...better, fromUnison]) {
-    const result = await attempt;
-    if (result) return result;
-  }
-
-  // A slow retry in one LRCLIB query should not delay a successful timed match from another.
-  const timed = await Promise.any(lookups.map(async (lookup) => {
-    const raw = await lookup;
-    if (!raw?.syncedLyrics) throw new Error("No timed lyrics");
-    return toLyrics(raw);
-  })).catch(() => null);
-  if (timed) return timed;
-  const records = await Promise.all(lookups);
-  const plain = records.find((r) => r?.plainLyrics?.trim()) ?? records.find((r) => r?.instrumental);
-  if (plain) return toLyrics(plain);
-  for (const v of all) {
-    const other = otherVersion(pool, v);
-    if (other) return wordsOnly(other);
-  }
-  if (failed) {
-    log("main", `lyrics: ${failed.message}`);
-    throw failed;
-  }
+  if(!options().automatic)return null;
+  const cached=disk().get().entries.find(v=>v.id===q.trackId&&Date.now()-v.at<7*86400000);
+  if(cached)return cached.lyric;
+  const [best]=await ranked(q,signal);
   signal.throwIfAborted();
-  return null;
+  if(!best)return null;
+  const lyric=best.lyric;
+  if(JSON.stringify(lyric).length<=120000){
+    const entries=[{id:q.trackId,lyric,at:Date.now()},...disk().get().entries.filter(v=>v.id!==q.trackId)];
+    disk().patch({entries:entries.slice(0,40)});
+  }
+  return lyric;
 }
 
-/** Manual results keep the provider with the id. One catalogue can answer while the other is down. */
-export async function searchLyrics(text: string): Promise<LyricsHit[]> {
-  const signal = AbortSignal.timeout(5500);
+async function ranked(q:LyricsQuery,signal:AbortSignal,manual?:{text:string;source?:Provider|"auto"}){
+  const config=options();
+  const only=manual?manual.source||"auto":config.only;
+  const enabled=config.order.filter(id=>!config.off.includes(id)&&canUse(id)&&(only==="auto"||only===id));
+  const exact={artist:q.artist,title:q.title};
+  const all=[exact,...variants(q)];
+  const first=all.find((v,i)=>i>0&&clean(v.title))??exact;
+  const features=q.title.match(/\b(?:feat(?:uring)?|ft)\.?\s+([^\])}]+)/i)?.[1]?.trim();
+  if(features)all.push({artist:features,title:clean(first.title)});
+  const pairs=[exact,first,{artist:primaryArtist(first.artist),title:clean(first.title)},
+    ...(features?[{artist:features,title:clean(first.title)}]:[]),
+    {artist:norm(primaryArtist(first.artist)),title:norm(clean(first.title))}];
+  const wanted=new Set<string>();
+  const output=new Map<string,Result & {rank:number;match:number;words:boolean}>();
+  const add=(r:Result)=>{
+    const l=r.lyric;
+    if(!l.source||l.source==="own"||!(l.plain||l.synced?.length||l.instrumental))return;
+    const fit=compare(q,all,{artist:l.artist,title:l.title,album:r.album,durationMs:r.durationMs});
+    if(!manual&&!fit.same)return;
+    const lyric=adjust(l,fit);
+    const words=!!lyric.synced?.some(line=>line.words&&line.words.length>1);
+    const quality=words?21:lyric.synced?.length?10:lyric.instrumental?-8:0;
+    const rank=fit.score+quality-config.order.indexOf(l.source)*.65;
+    const id=[l.source,l.id,l.title,l.artist,r.durationMs].join("|");
+    if((output.get(id)?.rank??-Infinity)<rank)output.set(id,{...r,lyric,rank,match:fit.score,words});
+  };
+  const sorted=()=>[...output.values()].sort((a,b)=>b.rank-a.rank);
+  const inserted=manual?.text.trim();
+  const defaultText=q.artist+" "+q.title;
+  const custom=inserted&&inserted!==defaultText.trim()?inserted:"";
+  const parts=custom.split(/\s+[-—–]\s+/);
+  const manualQuery=parts.length>1?{artist:parts[0]!,title:parts.slice(1).join(" - ")}:
+    {artist:first.artist,title:custom.toLowerCase().startsWith(first.artist.toLowerCase()+" ")?custom.slice(first.artist.length+1):custom};
+  let failed=false;
+  const exhausted=new Set<Provider>();
+  for(const v of pairs){
+    signal.throwIfAborted();
+    const term=custom||(v.artist+" "+v.title).trim();
+    const searchKey=term.toLocaleLowerCase();
+    if(!term||!v.title||wanted.has(searchKey))continue;
+    wanted.add(searchKey);
+    const scope=new AbortController();
+    const stop=AbortSignal.any([signal,scope.signal,AbortSignal.timeout(manual?3800:2300)]);
+    let accept!:()=>void;
+    const ready=new Promise<void>(resolve=>{accept=resolve});
+    const waiting=new Set(enabled.filter(p=>!exhausted.has(p)));
+    const tasks=[...waiting].map(async p=>{
+      try{
+        if(p==="community"){
+          exhausted.add(p);
+          if(!community||custom)return;
+          const item=await within(community(q.trackId),stop);
+          if(!stop.aborted)report(p,item?200:404);
+          if(item)add({lyric:communityLyrics(q,item.lrc,item.by),durationMs:q.durationMs,album:q.album||""});
+        }else if(p==="betterlyrics"){
+          const result=await betterLyrics(custom?manualQuery:v,Math.round(q.durationMs/1000),stop);
+          if(result)add({lyric:result,durationMs:q.durationMs,album:""});
+        }else if(p==="unison"){
+          const hits=await unisonHits(term,stop);
+          const top=hits.map(h=>({h,fit:compare(q,all,{title:h.song,artist:h.artist,album:"",durationMs:h.duration*1000})}))
+            .filter(x=>manual||x.fit.same).sort((a,b)=>b.fit.score-a.fit.score).slice(0,manual?8:2);
+          for(const {h} of top){
+            const lyric=await unisonRecord({id:h.id,title:h.song,artist:h.artist},stop);
+            if(lyric)add({lyric,album:"",durationMs:Math.round(h.duration*1000)});
+          }
+        }else if(p==="lrclib"){
+          const include=(r:Raw)=>{
+            if(!r?.trackName||!r.artistName)return;
+            add({lyric:toLyrics(r),durationMs:Math.round(r.duration*1000),album:r.albumName||""});
+          };
+          const requests=[get<Raw[]>("/search",{q:term.slice(0,200)},stop).then(rows=>rows?.slice(0,30).forEach(include))];
+          if(!custom){
+            const params={track_name:v.title,artist_name:v.artist};
+            requests.push(get<Raw[]>("/search",params,stop).then(rows=>rows?.slice(0,30).forEach(include)));
+            if(q.durationMs)requests.push(get<Raw>("/get",{...params,duration:Math.round(q.durationMs/1000),...(q.album?{album_name:q.album}:{})},stop).then(r=>{if(r)include(r)}));
+          }
+          const results=await Promise.allSettled(requests);
+          if(results.every(v=>v.status==="rejected"))throw Error("LRCLIB offline");
+        }else{
+          for(const result of await remote(p,term,stop,!!manual))add(result);
+        }
+        if(!manual&&(sorted()[0]?.rank??0)>=107)accept();
+      }catch{
+        if(!stop.aborted){failed=true;report(p,0);exhausted.add(p)}
+      }finally{waiting.delete(p)}
+    });
+    // Allow slower sources to improve an exact match, without waiting for retries.
+    await within(Promise.race([Promise.all(tasks),ready.then(()=>wait(280))]),stop);
+    if(stop.aborted&&!signal.aborted)for(const p of waiting)report(p,0);
+    scope.abort();
+    if(custom||(!manual&&(sorted()[0]?.rank??0)>=100)||signal.aborted)break;
+  }
+  if(!output.size&&failed){log("main","lyrics: provider unavailable");throw Error("Источник текста недоступен")}
+  return sorted();
+}
+
+export async function searchLyrics(text:string,q?:LyricsQuery,source?:Provider|"auto"):Promise<LyricsHit[]>{
+  const signal=AbortSignal.timeout(9000);
+  if(q){
+    const results=await ranked(q,signal,{text,source});
+    return results.map(({lyric:l,album,durationMs,words,match})=>{
+      const token=randomUUID();
+      if(!l.source)throw Error("Unknown provider");
+      choices.set(token,{trackId:q.trackId,lyric:l});
+      if(choices.size>240)choices.delete(choices.keys().next().value!);
+      return {id:l.id,source:l.source as Provider,artist:l.artist,title:l.title,synced:!!l.synced?.length,album,durationMs,words,match,token,
+        preview:(l.plain||l.synced?.map(v=>v.text).join("\n")||"").split("\n").filter(Boolean).slice(0,3).join("\n").slice(0,260)};
+    });
+  }
   const [unisonResults, library] = await Promise.allSettled([
     unisonHits(text, signal),
     get<Raw[]>("/search", { q: text.slice(0, 200) }, signal),
@@ -480,9 +481,11 @@ export async function pickLyrics(trackId: number, pick: RecordPick, replaceOwn: 
   const key = String(trackId);
   const before = ownFile().get().byTrack[key];
   if (before && !replaceOwn) return null;
-  const result = await record(pick, AbortSignal.timeout(8000));
+  const selection=pick.token?choices.get(pick.token):null;
+  if(pick.token&&(!selection||selection.trackId!==trackId))return null;
+  const result = selection?.lyric??await record(pick, AbortSignal.timeout(8000));
   if (!result || before !== ownFile().get().byTrack[key]) return null;
-  pickFile().patch({ byTrack: { ...pickFile().get().byTrack, [key]: pick.source === "lrclib" ? pick.id : pick } });
+  pickFile().patch({ byTrack: { ...pickFile().get().byTrack, [key]: selection ? {id:result.id,title:result.title,artist:result.artist,source:pick.source,snapshot:result} : pick.source === "lrclib" ? pick.id : pick } });
   if (before) {
     const mine = { ...ownFile().get().byTrack };
     delete mine[key];
@@ -496,4 +499,5 @@ export async function pickLyrics(trackId: number, pick: RecordPick, replaceOwn: 
 export function flushLyrics() {
   picks?.flush();
   own?.flush();
+  cache?.flush();
 }

@@ -91,10 +91,7 @@ export function BottomSpectrum({ look }: { look: SpectrumLook }) {
 /** Studio, full screen: where and how the sound is drawn. */
 export function SpectrumPopover({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = useT();
-  const look = useSettings((s) => s.prefs.spectrum);
-  const setPref = useSettings((s) => s.setPref);
   const box = useRef<HTMLDivElement>(null);
-  const set = (patch: Partial<SpectrumLook>) => setPref("spectrum", { ...useSettings.getState().prefs.spectrum, ...patch });
 
   useEffect(() => {
     if (!open) return;
@@ -111,16 +108,6 @@ export function SpectrumPopover({ open, onClose }: { open: boolean; onClose: () 
     };
   }, [open, onClose]);
 
-  const seg = <K extends keyof SpectrumLook>(key: K, options: [SpectrumLook[K], string][]) => (
-    <div className="s-seg mx-2 mb-1">
-      {options.map(([v, label]) => (
-        <button key={String(v)} type="button" className={`flex-1 ${look[key] === v ? "on" : ""}`} onClick={() => set({ [key]: v } as Partial<SpectrumLook>)}>
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-
   return (
     <AnimatePresence>
       {open && (
@@ -136,7 +123,29 @@ export function SpectrumPopover({ open, onClose }: { open: boolean; onClose: () 
           style={{ right: 14, bottom: 58 }}
           data-keys-own
         >
-          <div className="mx-2 mb-2.5 mt-1 flex items-center">
+          <SpectrumSettings/>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** Shared by the full player and the live appearance editor. */
+export function SpectrumSettings(){
+  const t=useT(),look=useSettings(s=>s.prefs.spectrum);
+  const set=(patch:Partial<SpectrumLook>)=>useSettings.getState().setPref("spectrum",{...look,...patch});
+  const seg = <K extends keyof SpectrumLook>(key: K, options: [SpectrumLook[K], string][]) => (
+    <div className="s-seg mx-2 mb-1">
+      {options.map(([v, label]) => (
+        <button key={String(v)} type="button" className={`flex-1 ${look[key] === v ? "on" : ""}`} onClick={() => set({ [key]: v } as Partial<SpectrumLook>)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+
+  return <>          <div className="mx-2 mb-2.5 mt-1 flex items-center">
             <b className="text-[13px] font-semibold text-text">{t.spectrum}</b>
           </div>
           <div className="s-lbl mx-2 mb-1.5">{t.spectrumPlace}</div>
@@ -184,8 +193,5 @@ export function SpectrumPopover({ open, onClose }: { open: boolean; onClose: () 
               </button>
             </>
           )}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
+</>
 }

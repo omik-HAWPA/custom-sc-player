@@ -63,7 +63,7 @@ export default function Track({ id }: { id: number }) {
           {meta && <div className="mt-1 font-type text-sm text-muted">{meta}</div>}
           {stats.length > 0 && <div className="mt-1 font-type text-xs text-muted">{stats.join(" · ")}</div>}
           <div className="mt-4 flex flex-wrap gap-3">
-            <MarkerButton disabled={unplayable} onClick={() => (current ? player.toggle() : player.playFrom([tr], 0, STATIC))}>
+            <MarkerButton disabled={unplayable} onClick={() => (current ? player.toggle() : player.playFrom([tr], 0, STATIC,true))}>
               <Icon name={playing ? "pause" : "play"} size={18} /> {playing ? t.pause : t.play}
             </MarkerButton>
             <PaperButton disabled={unplayable} onClick={() => player.playNext(tr)}>

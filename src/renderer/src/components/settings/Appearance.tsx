@@ -1,3 +1,4 @@
+import {useStudio} from "@/design/store";
 import { useState } from "react";
 import { PREFS_DEFAULTS, type BackgroundKind, type Look } from "@shared/ipc";
 import { PaperButton } from "@/components/ui/Buttons";
@@ -38,8 +39,14 @@ export default function Appearance() {
     }
   };
 
+  const scene=(target:EventTarget)=>{
+    if(!(target instanceof Element))return;
+    const label=target.closest(".settings-line")?.querySelector("label")?.textContent;
+    const bg=[t.background,t.bgBlur,t.bgDim,t.bgReact,t.weather,t.weatherDensity];
+    useStudio.setState({scene:label===t.restingPlayer?"visualizer":label&&bg.includes(label)?"background":"glass"});
+  };
   return (
-    <Section title={t.secAppearance}>
+    <div onPointerDownCapture={e=>scene(e.target)} onFocusCapture={e=>scene(e.target)}><Section title={t.secAppearance}>
       <Row label={t.design} hint={prefs.skin === "glass" ? t.skinGlassHint : t.designStudioHint}>
         <SkinPicker />
       </Row>
@@ -109,6 +116,6 @@ export default function Appearance() {
       <Row label={t.lookReset} hint={t.lookResetHint}>
         <PaperButton onClick={() => set({ ...PREFS_DEFAULTS.look, design: "studio", bg: look.bg, bgFile: look.bgFile, bgFileType: look.bgFileType })}>{t.reset}</PaperButton>
       </Row>
-    </Section>
+    </Section></div>
   );
 }

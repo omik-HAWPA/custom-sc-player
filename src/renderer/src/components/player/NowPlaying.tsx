@@ -1,4 +1,8 @@
+import { LetterLine, EffectSelect } from "./LyricMotion";
+import { flowing, travelTime, easeInOut } from "@/design/lyricMotion";
+import {Dislike,Mix} from "@/components/player/Taste";
 import { Scene } from "@/design/Deck";
+import {staging} from "@/lib/stage";
 import { useDesign, useStudio } from "@/design/store";
 import { original } from "@/design/model";
 import { AnimatePresence, motion } from "framer-motion";
@@ -192,7 +196,6 @@ function Stage({ track, sound, studio = false }: { track: Track; sound: Track | 
   const go = useNav((s) => s.go);
   const close = useUi((s) => s.closeFull);
   const repeat = usePlayer((s) => s.repeat);
-  const shuffle = usePlayer((s) => s.shuffle);
   const durationS = usePlayer((s) => s.duration);
   const canSend = useSocial((s) => !!s.status?.profile);
   const openSend = useSocial((s) => s.openSend);
@@ -242,7 +245,7 @@ function Stage({ track, sound, studio = false }: { track: Track; sound: Track | 
           </button>
         </div>
         {canSend && !studio && !isLocalTrack(track.id) && <IconButton icon="send" label={t.sendToFriends} onClick={() => openSend(track)} />}
-        <LikeButton track={track} white={white} />
+        <><LikeButton track={track} white={white} /><Dislike track={track}/></>
         <AddToPlaylistButton track={track} />
       </div>
       <div className="np-ui mt-3" style={{ width }}>
@@ -253,7 +256,7 @@ function Stage({ track, sound, studio = false }: { track: Track; sound: Track | 
         </div>
       </div>
       <div className="np-ui mt-2 flex items-center justify-between" style={{ width }}>
-        <IconButton icon="shuffle" label={t.shuffle} on={shuffle} aria-pressed={shuffle} onClick={player.toggleShuffle} />
+        <Mix />
         <IconButton icon="prev" label={t.previous} onClick={player.prev} />
         {studio ? <StudioPlay /> : <PlayButton />}
         <IconButton icon="next" label={t.next} onClick={player.next} />
@@ -326,7 +329,11 @@ function SweepLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
     mode = useDesign((s) => s.design.full.mode);
   const style =
     l.style === "classic" ? (mode === "cinema" ? "subtitles" : mode === "minimal" ? "single" : mode === "focus" ? "focus" : l.style) : l.style;
-  const custom = style !== "classic" || JSON.stringify(l) !== JSON.stringify(original.lyrics);
+  const flow = flowing(l.animation);
+  // Selecting a motion preset must not change the font, margins or wrapping.
+  const layout = flow || l.animation==="classic" ? {...l,animation:original.lyrics.animation,speed:original.lyrics.speed,
+    duration:original.lyrics.duration,ease:original.lyrics.ease,strength:original.lyrics.strength} : l;
+  const custom = style !== "classic" || JSON.stringify(layout) !== JSON.stringify(original.lyrics);
   const wrap=l.wrap;
   const count = l.lines || (style === "single" ? 1 : ["subtitles", "double"].includes(style) ? 2 : 0);
   const vertical = custom ? l.vertical / 100 : 0.4;
@@ -335,17 +342,23 @@ function SweepLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
   const box = useRef<HTMLDivElement>(null);
   const userScroll = useRef(0);
   const [at, setAt] = useState(-1);
+  const lastRow = useRef(-1);
+  const [resume,follow] = useState(0);
+  const timer = useRef(0);
+  useEffect(()=>()=>window.clearTimeout(timer.current),[]);
+  const interval = (lines[at+1]?.t??(lines[at]?.t??0)+5)-(lines[at]?.t??0);
+  const travel=travelTime(l,interval);
   useLineFit(box,!l.wrap,lines,at,l);
   const words = useMemo(() => lines.map((l) => l.text.split(/\s+/).filter(Boolean)), [lines]);
 
   const paint = () => {
-    const now = currentTime() + 0.2;
+    const now = currentTime() + (flow ? .085 : .2);
     let cur = -1;
     for (let i = 0; i < lines.length; i++)
       if (lines[i]!.t <= now) cur = i;
       else break;
     setAt(cur);
-    if (cur < 0) return;
+    if (cur < 0 || flow) return;
     const row = box.current?.querySelector<HTMLElement>(`[data-line="${cur}"]`);
     const spans = row?.querySelectorAll<HTMLElement>(".w");
     if (!spans?.length) return;
@@ -394,23 +407,31 @@ function SweepLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
     const row = el.querySelector<HTMLElement>(`[data-line="${Math.max(0, at)}"]`);
     if (!row) return;
     const top = lyricOffset(el,row,vertical);
-    if (!custom || !speed || fast || count === 1) {
+    const jump=lastRow.current<0||Math.abs(lastRow.current-at)>1;
+    lastRow.current=at;
+    const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches||useDesign.getState().design.perf.off;
+    if(reduced||flow&&(jump||!travel||count===1)){
+      el.scrollTop=top;
+      return;
+    }
+    if (!flow && (!custom || !speed || fast || count === 1)) {
       el.scrollTo({ top, behavior: fast || !speed || count === 1 ? "instant" : "smooth" });
       return;
     }
     const from = el.scrollTop,
       start = performance.now();
     let frame = 0;
+    if(Math.abs(from-top)<.5)return;
     const tick = (time: number) => {
       if (Date.now() - userScroll.current < 4000) return;
-      const k = Math.min(1, (time - start) / speed);
+      const k = Math.max(0, Math.min(1, (time - start) / (flow?travel:speed)));
       const bias = l.animation === "scroll" || l.animation === "mix" ? Math.sin(k * Math.PI) * l.strength * 0.001 : 0;
-      el.scrollTop = from + (top - from) * (k + ((1 - (1 - k) ** 3 - k) * l.ease) / 100 + bias);
+      el.scrollTop = from + (top - from) * (flow ? easeInOut(k,l.ease) : k + ((1 - (1 - k) ** 3 - k) * l.ease) / 100 + bias);
       if (k < 1) frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [at, fast, vertical, speed, l, custom, count]);
+  }, [at, fast, vertical, speed, l, custom, count, flow, travel, resume]);
 
   useLayoutEffect(()=>{
     const el=box.current;
@@ -431,10 +452,12 @@ function SweepLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
       ref={box}
       data-style={style}
       data-motion={l.animation}
+      data-flow={flow}
       data-word={style === "karaoke" || l.animation === "words" || (l.animation === "classic" && style === "classic")}
       style={
         custom
           ? ({
+              "--ly-step": travel+"ms",
               "--ly-wrap": l.wrap ? "normal" : "nowrap",
               "--ly-font": l.font,
               "--ly-height": l.spacing,
@@ -457,32 +480,40 @@ function SweepLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
               paddingInline: "min("+l.padding+"px, 16%)",
               maskImage: "linear-gradient(transparent,black " + l.fade + "%,black " + (100 - l.fade) + "%,transparent)",
             } as CSSProperties)
-          : undefined
+          : ({"--ly-step":travel+"ms"} as CSSProperties)
       }
-      onWheel={() => (userScroll.current = Date.now())}
+      onWheel={() => {
+        userScroll.current=Date.now();
+        window.clearTimeout(timer.current);
+        timer.current=window.setTimeout(()=>follow(n=>n+1),4010);
+      }}
       className={`np-lines relative h-full w-full overflow-y-auto pr-10${custom ? " styled-lines" : ""}${fast ? " fast" : ""}`}
       data-keys-own
     >
       <div style={{ height: vertical * 100 + "%" }} />
-      {lines.map((l, i) => {
+      {lines.map((line, i) => {
         const d = Math.abs(i - at);
         const first = Math.max(0, at - Math.floor((count - 1) / 2));
         const hidden = Boolean(count) && (i < first || i >= first + count);
         return (
           <button
-            key={`${l.t}-${i}`}
+            key={`${line.t}-${i}`}
             type="button"
             data-line={i}
             style={hidden ? { visibility: "hidden", opacity: 0 } : undefined}
             onClick={() => {
               userScroll.current = 0;
-              player.seek(l.t);
+              window.clearTimeout(timer.current);
+              if(i===at)follow(n=>n+1);
+              player.seek(line.t);
             }}
             className={`np-line ${i === at ? "on" : d === 1 ? "near" : d > 2 ? "far" : ""}`}
           >
             <span className={custom && !wrap ? "ly-fit" : undefined}>
-            {l.words?.length ? (
-              l.words.map((w, j) => (
+            {flow&&i===at&&line.text.trim()?(
+              <LetterLine line={line} next={lines[i+1]?.t??Math.max(line.t+5,line.words?.at(-1)?.end??0)} options={l}/>
+            ):line.words?.length ? (
+              line.words.map((w, j) => (
                 <span key={j} className={w.bg ? "w bg" : "w"}>
                   {w.text}
                 </span>
@@ -509,8 +540,10 @@ function SweepLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
 /** The right side: synced words, plain words (until they are synced, when Auto-sync is on), or nothing. */
 /** Shared by the vertical and full-size decks. */
 export function Words({ track }: { track: Track }) {
-  const q = useShownLyrics(track);
-  const l = q.data;
+  const q = useShownLyrics(staging?null:track);
+  const label=useT().atelier.liveText;
+  const sample=useMemo(()=>staging?{synced:label.split("|").map((text,i)=>({text,t:i*2.5})),aligned:false,plain:null}:null,[label]);
+  const l = sample??q.data;
   const opt = useDesign((s) => s.design.lyrics);
   const plainBox=useRef<HTMLDivElement>(null);
   useLineFit(plainBox,!opt.wrap,l?.plain,-1,opt);
@@ -522,11 +555,11 @@ export function Words({ track }: { track: Track }) {
       {child}
     </div>
   );
-  if (q.isPending) return <LyricsSkeleton />;
+  if (!staging&&q.isPending) return <LyricsSkeleton />;
   if (l?.synced?.length) return panel(<SweepLines key={l.aligned ? "aligned" : "source"} lines={l.synced} />);
   if (l?.plain)
     return panel(
-      <div ref={plainBox} className="np-lines h-full overflow-y-auto pr-10" data-keys-own>
+      <div ref={plainBox} className={"np-lines h-full overflow-y-auto pr-10"+(flowing(opt.animation)?" ly-plain-in":"")} data-keys-own>
         <p
           style={
             JSON.stringify(opt) === JSON.stringify(original.lyrics)
@@ -571,7 +604,7 @@ const TABS: { id: FullTab; icon: "lyrics" | "queue" | "wave" }[] = [
  * The stage keeps its width; without a right side it glides to the middle (and grows a little for Visualizer) instead
  * of jumping there, and the right side fades in and out.
  */
-function StudioBody({
+export function StudioBody({
   track,
   sound,
   right,
@@ -788,7 +821,7 @@ function StudioFull() {
       )}
       {track && tab === "lyrics" && (
         <p className="np-ui lyrics-actions absolute bottom-5 left-6 flex items-center gap-1.5 text-[11px] text-[var(--s-dim)]">
-          <Icon name="lyrics" size={14} />
+          {!searching&&words.data?.synced?.length?<EffectSelect/>:<Icon name="lyrics" size={14} />}
           {searching ? (
             <button type="button" className="hover:text-text" onClick={() => setSearchFor(null)}>
               {t.cancel}

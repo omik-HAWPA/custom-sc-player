@@ -9,6 +9,7 @@ function visuals(p: Prefs) {
   const { bgDim, bgBlur, bgReact, panelOpacity, panelBlur, accent, surface, lite } = p.look;
   return {
     skin: p.skin,
+    restingPlayer:p.restingPlayer,
     weather: p.weather,
     weatherDensity: p.weatherDensity,
     spectrum: p.spectrum,
@@ -31,7 +32,7 @@ function cleaned<T extends Record<string, string | number | boolean>>(v: unknown
             bound(
               a,
               k === "panelOpacity" ? 10 : k === "weatherDensity" ? 10 : k === "height" ? 20 : 0,
-              k === "height" ? 160 : k === "panelBlur" ? 60 : k === "bgBlur" ? 40 : 100,
+              k === "height" ? 240 : k === "panelBlur" ? 60 : k === "bgBlur" ? 40 : 100,
             ),
           ];
         const list: Record<string, string[]> = {
@@ -62,29 +63,34 @@ export function readPreset(value: unknown): Saved {
 }
 function restore() {
   try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? "{}") as { design?: unknown; presets?: unknown[]; baseline?: Saved };
+    const saved = JSON.parse(localStorage.getItem(key) ?? "{}") as { design?: unknown; presets?: unknown[]; baseline?: Saved; legacy?: Saved; lyricMotion?: number };
+    const design=normalize(saved.design);
+    // Migrate only the old default. Explicit motion choices and saved presets stay intact.
+    if (!saved.lyricMotion && design.lyrics.animation === "classic" && !Object.keys(design.motions).length)
+      design.lyrics.animation="smooth";
     return {
-      design: normalize(saved.design),
+      design,
       presets: (saved.presets ?? []).map(readPreset),
+      legacy: saved.legacy ? readPreset(saved.legacy) : null,
       baseline: saved.baseline ? readPreset(saved.baseline) : null,
     };
   } catch {
-    return { design: normalize(), presets: [] as Saved[], baseline: null as Saved | null };
+    return { design: normalize(), presets: [] as Saved[], baseline: null as Saved | null, legacy: null as Saved | null };
   }
 }
 export const useDesign = create(restore);
-export const useStudio = create(() => ({ preview: false, editing: false }));
+export const useStudio = create(() => ({ preview: false, editing: false, scene:'glass', area:0, fullBg:false }));
 let pending = 0;
 function save() {
   clearTimeout(pending);
   pending = 0;
   try {
-    localStorage.setItem(key, JSON.stringify(useDesign.getState()));
+    localStorage.setItem(key, JSON.stringify({...useDesign.getState(),lyricMotion:1}));
   } catch {
     useUi.getState().showToast(tr.atelier.storage);
   }
 }
-useDesign.subscribe(() => {
+if(window===window.top) useDesign.subscribe(() => {
   clearTimeout(pending);
   pending = window.setTimeout(save, 160);
 });

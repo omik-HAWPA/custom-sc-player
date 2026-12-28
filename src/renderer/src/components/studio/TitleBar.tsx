@@ -61,6 +61,7 @@ function SearchBox() {
   const onSearch = useNav((s) => s.route.name === "search");
   const toast = useUi((s) => s.showToast);
   const box = useRef<HTMLInputElement>(null);
+  const source = useSettings((s) => s.prefs.searchCatalog);
   const [text, setText] = useState(() => String(getViewValue(SEARCH_ROUTE, "text") ?? ""));
 
   // what Search itself shows (its own box, a recent search picked there) comes back here
@@ -91,8 +92,8 @@ function SearchBox() {
   };
 
   return (
-    <div className="s-search s-glass" data-titlebar-search>
-      <Icon name="search" size={14} />
+    <div className="s-search s-glass" data-titlebar-search data-catalog={source}>
+      <Icon name="search" size={16} />
       <input
         ref={box}
         value={text}
@@ -106,7 +107,10 @@ function SearchBox() {
         aria-label={t.search}
         data-keys-own
       />
-      <kbd>Ctrl K</kbd>
+      <span className="search-key">
+        {text ? <button type="button" aria-label={t.clearSearch} title={t.clearSearch}
+          onClick={() => { change(""); box.current?.focus(); }}><Icon name="close" size={13} /></button> : <kbd>Ctrl K</kbd>}
+      </span>
       <CatalogPicker onPick={() => {
         if (text.trim() && !onSearch) open("search", { name: "search" });
         box.current?.focus();
@@ -143,6 +147,7 @@ function Status() {
 /** Studio title bar: the mark, back / forward, search, the connection, the inbox bell, the window buttons. */
 export default function StudioTitleBar() {
   const t = useT();
+  const [folded, fold] = useState(false);
   const canBack = useNav((s) => s.stack.length > 0);
   const canForward = useNav((s) => s.ahead.length > 0);
   const back = useNav((s) => s.back);
@@ -151,10 +156,13 @@ export default function StudioTitleBar() {
   const social = useSocial((s) => !!s.status?.available);
   const unread = useSocial((s) => unreadTotal(s.unread) + (s.friends?.incoming.length ?? 0));
   return (
-    <header className="s-tb">
+    <header className="s-tb" data-folded={folded}>
       <div className="s-brand">
         <img src={logo} alt="" draggable={false} />
-        {t.appName}
+        <span>{t.appName}</span>
+        <button type="button" className="side-fold" aria-expanded={!folded} title={folded?t.atelier.unfold:t.atelier.fold} aria-label={folded?t.atelier.unfold:t.atelier.fold} onClick={()=>fold(!folded)}>
+          <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="3"/><path d="M6 3v10"/></svg>
+        </button>
       </div>
       <div className="s-hist">
         <button type="button" className="s-ib" onClick={back} disabled={!canBack} aria-label={t.back} title={t.back}>

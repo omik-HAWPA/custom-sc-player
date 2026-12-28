@@ -1,3 +1,6 @@
+import {AutomaticLyrics} from "@/components/player/LyricsPanel";
+import "@/components/settings/taste.css";
+import {DislikeNotice} from "@/components/player/Taste";
 import Glass from "@/design/Glass";
 import WetGlass from "@/design/WetGlass";
 import { MiniPlayer } from "@/design/Deck";
@@ -125,6 +128,7 @@ export default function App() {
   const a = useT().atelier;
   const mode = useDesign((s) => s.design.mini.mode);
   const footer = mode === "classic" || mode === "combined";
+  const timeline=useDesign(s=>s.design.timeline);
   const external = useCatalogPlayer((s) => !!s.current);
   const full = useUi((s) => s.fullOpen);
   const sideQueue = useUi((s) => s.sideQueue);
@@ -144,7 +148,7 @@ export default function App() {
       {!posing && <UpdateNotice />}
       {!posing && !full && <ReportNotice />}
       <div
-        style={{ gridTemplateRows: external ? "44px minmax(0,1fr) auto" : footer ? undefined : "44px minmax(0,1fr) 0px" }}
+        style={{ gridTemplateRows: external ? "44px minmax(0,1fr) auto" : footer ? timeline.style==="cat"?"44px minmax(0,1fr) "+(58+timeline.size)+"px":undefined : "44px minmax(0,1fr) 0px" }}
         className={`s-shell relative z-10${sideQueue ? " with-queue" : ""}${full ? " full-open" : ""}`}
       >
         <StudioTitleBar />
@@ -171,6 +175,8 @@ export default function App() {
           <WetGlass />
         </>
       )}
+      <AutomaticLyrics/>
+      <DislikeNotice/>
       <AppearancePopover />
       <Dialog />
     </>

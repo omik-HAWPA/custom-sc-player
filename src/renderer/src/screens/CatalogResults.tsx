@@ -1,44 +1,115 @@
+import { songClick } from "@/lib/songClick";
 import { playCatalog } from "@/components/player/CatalogPlayer";
+import { currentTrack, inRoom, player } from "@/state/player";
 import { useEffect, useRef, useState } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { catalogNames, linkItem, searchUrl, type CatalogResult, type ExternalCatalog } from "@shared/catalog";
-import type { ImportItem, ImportMatch } from "@shared/types";
+import { catalogItem, catalogEmbed, catalogNames, type CatalogResult, type CatalogTrack, type ExternalCatalog } from "@shared/catalog";
+import type { ImportItem, ImportMatch, Track } from "@shared/types";
 import { useT } from "@/i18n";
 import { call } from "@/lib/sky";
 import { duration } from "@/lib/format";
 import { useSettings } from "@/state/settings";
-import { useUi } from "@/state/ui";
-import { askText } from "@/state/dialog";
+import { useUi, type CatalogIntent } from "@/state/ui";
 import Icon from "@/components/ui/Icon";
 
-/** Only a version explicitly chosen by the user reaches the normal local playlist picker. */
-function ChooseTrack({ item, close }: { item: ImportItem; close: () => void }) {
+type Intent = Exclude<CatalogIntent, "original">;
+type Request = { tracks: CatalogTrack[]; index: number; intent: Intent };
+const placeholder = (url:string):CatalogTrack => ({title:"",artist:"",durationMs:null,url});
+let latestPlay = 0;
+
+// Look up metadata only after an action, never on hover or on opening the menu.
+function useCatalogAction() {
   const t = useT();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [match, setMatch] = useState<ImportMatch | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
+  const [busy, setBusy] = useState("");
+  const [fallback, setFallback] = useState<{request: Request; match?: ImportMatch} | null>(null);
+  const cache = useRef(new Map<string,Track>());
+  const pending = useRef(new Map<string,Promise<ImportMatch>>());
+  const alive = useRef(true);
+  const menuAction = useRef<((intent: CatalogIntent) => void) | null>(null);
   useEffect(() => {
-    const modal = dialog.current!;
-    modal.showModal();
-    return () => modal.close();
-  }, []);
-  useEffect(() => {
-    let active = true;
-    const timer = setTimeout(() => {
-      void call("import:match", item)
-        .then((result) => {
-          if (active) setMatch(result);
-        })
-        .catch(() => {
-          if (active) setFailed(true);
-        });
-    }, 0);
+    alive.current = true;
     return () => {
-      active = false;
-      clearTimeout(timer);
+      alive.current = false;
+      const ui = useUi.getState();
+      if (ui.menu?.catalog?.run === menuAction.current) ui.closeMenu();
     };
-  }, [item, retry]);
+  }, []);
+  const finish = (track: Track, intent: Intent) => {
+    setFallback(null);
+    if(intent==="add") return useUi.getState().openPicker(track);
+    if(intent==="queue") return player.addToQueue(track);
+    if(intent==="next") return player.playNext(track);
+    if(inRoom()) return useUi.getState().showToast(t.catalogRoom);
+    if(currentTrack()?.id === track.id) return player.toggle();
+    player.playFrom([track],0,{kind:"static"},true);
+  };
+  const run = async (tracks: CatalogTrack[], index: number, intent: CatalogIntent="play")=>{
+    const track=tracks[index];
+    if(!track || !alive.current) return;
+    if(intent==="original") {
+      latestPlay++;
+      setFallback(null);
+      return playCatalog(tracks,index);
+    }
+    if(intent==="play" && inRoom())return useUi.getState().showToast(t.catalogRoom);
+    const id = intent === "play" ? ++latestPlay : latestPlay;
+    setFallback(null);
+    const hit=cache.current.get(track.url);
+    if(hit) return finish(hit,intent);
+    const initial=currentTrack();
+    setBusy(track.url);
+    const item=catalogItem(track);
+    let match:ImportMatch|undefined;
+    try {
+      if(item) {
+        const job = pending.current.get(track.url) ?? call("import:match",item);
+        pending.current.set(track.url,job);
+        match = await job;
+      }
+    } catch { /* The action can be retried if the metadata lookup fails. */ }
+    finally { pending.current.delete(track.url); }
+    if(!alive.current) return;
+    setBusy(url => url === track.url ? "" : url);
+    if(intent==="play" && (latestPlay!==id || initial!==currentTrack()))return;
+    if(match?.found?.playability==="ok"){
+      cache.current.set(track.url,match.found);
+      finish(match.found,intent);
+    } else setFallback({request:{tracks,index,intent},match});
+  };
+  const rowMenu = (tracks: CatalogTrack[], index: number, title: string) => {
+    const open = (x:number,y:number) => {
+      menuAction.current = (intent) => void run(tracks,index,intent);
+      useUi.getState().openCatalogMenu(x,y,title,menuAction.current);
+    };
+    return {
+      onContextMenu: (e:React.MouseEvent<HTMLElement>) => {
+        e.preventDefault();
+        open(e.clientX,e.clientY);
+      },
+      onKeyDown: (e:React.KeyboardEvent<HTMLElement>) => {
+        if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
+        e.preventDefault();
+        const r=e.currentTarget.getBoundingClientRect();
+        open(r.left+34,r.top+r.height/2);
+      },
+    };
+  };
+  const dialog = fallback && <ChooseTrack {...fallback} close={()=>setFallback(null)}
+    retry={()=>void run(fallback.request.tracks,fallback.request.index,fallback.request.intent)}
+    choose={track=>{
+      cache.current.set(fallback.request.tracks[fallback.request.index]!.url,track);
+      finish(track,fallback.request.intent);
+    }}/>;
+  return {busy,run,dialog,rowMenu};
+}
+
+/** Ambiguous matches require a choice. The original service is available on request. */
+function ChooseTrack({request, match, close, choose, retry}: {request:Request;match?:ImportMatch; close:()=>void; choose:(track:Track)=>void; retry:()=>void}) {
+  const t=useT(), dialog=useRef<HTMLDialogElement>(null);
+  const {tracks,index,intent}=request;
+  const item=tracks[index]!;
+  useEffect(()=>{const modal=dialog.current!; modal.showModal();return ()=>modal.close()},[]);
+  const label = { play:t.play, add:t.addToPlaylist, next:t.playNext, queue:t.addToQueue }[intent];
   const options = match ? [...(match.found ? [match.found] : []), ...match.options] : [];
   const unique = options.filter((track, i) => options.findIndex((other) => other.id === track.id) === i);
   return (
@@ -59,22 +130,17 @@ function ChooseTrack({ item, close }: { item: ImportItem; close: () => void }) {
           </button>
         </div>
         <p>{[(match?.item ?? item).artist, (match?.item ?? item).title].filter(Boolean).join(" · ")}</p>
-        {failed ? (
+        {!match ? (
           <div role="alert">
             {t.catalogMatchError}{" "}
             <button
               type="button"
               className="s-btn"
-              onClick={() => {
-                setFailed(false);
-                setRetry(retry + 1);
-              }}
+              onClick={retry}
             >
               {t.retry}
             </button>
           </div>
-        ) : !match ? (
-          <p role="status">{t.loadingMore}</p>
         ) : !unique.length ? (
           <p>{t.catalogNoMatch}</p>
         ) : (
@@ -83,11 +149,8 @@ function ChooseTrack({ item, close }: { item: ImportItem; close: () => void }) {
               type="button"
               className="catalog-track"
               key={track.id}
-              title={t.addToPlaylist}
-              onClick={() => {
-                close();
-                useUi.getState().openPicker(track);
-              }}
+              title={label}
+              onClick={intent==="play"?songClick(()=>choose(track)):()=>choose(track)}
             >
               <span className="min-w-0 flex-1">
                 <strong className="block truncate">{track.title}</strong>
@@ -97,80 +160,45 @@ function ChooseTrack({ item, close }: { item: ImportItem; close: () => void }) {
                 </span>
               </span>
               <span>{duration(track.durationMs)}</span>
-              <Icon name="playlistAdd" size={17} />
+              <Icon name={intent==="play"?"play":intent==="add"?"playlistAdd":intent==="next"?"playNext":"queue"} size={17} />
             </button>
           ))
         )}
+        <button type="button" className="s-btn mt-2" onClick={()=>{ close(); playCatalog(tracks,index); }}>{t.catalogOriginal}</button>
       </div>
     </dialog>
   );
 }
 
-export function LinkResult({ item, url }: { item?: ImportItem; url: string }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const name = !item ? "Apple Music" : item.ref?.startsWith("spotify:") ? "Spotify" : "YouTube Music";
-  return (
-    <section className="catalog-card">
-      <h2 className="m-2 text-base font-semibold">{name}</h2>
-      <button type="button" className="s-btn self-start" onClick={() => playCatalog([{ title: "", artist: "", durationMs: null, url }], 0)}>
-        {t.catalogOpen(name)}
-      </button>
-      {item && (
-        <>
-          <p>{t.catalogLinkHint}</p>
-          <button type="button" className="s-btn self-start" onClick={() => setOpen(true)}>
-            <Icon name="playlistAdd" size={16} />
-            {t.addToPlaylist}
-          </button>
-        </>
-      )}
-      {open && item && <ChooseTrack item={item} close={() => setOpen(false)} />}
-    </section>
-  );
+export function LinkResult({url}: { item?: ImportItem; url: string }) {
+  const t=useT(), action=useCatalogAction();
+  const name=catalogNames[catalogEmbed(url)?.id??"youtube"];
+  const tracks=[placeholder(url)];
+  return <section className="catalog-card">
+    <div {...action.rowMenu(tracks,0,name)}>
+    <h2 className="m-2 text-base font-semibold">{name}</h2>
+    <p>{t.catalogLinkHint}</p>
+    <div className="catalog-link-actions">
+      <button className="s-btn" disabled={!!action.busy} onClick={()=>void action.run(tracks,0)}>{action.busy?t.loadingMore:t.play}</button>
+      <button className="s-btn" disabled={!!action.busy} onClick={()=>void action.run(tracks,0,"add")}>{t.addToPlaylist}</button>
+      <button className="catalog-action" onClick={()=>void action.run(tracks,0,"original")}>{t.catalogOriginal}</button>
+    </div>
+    </div>
+    {action.dialog}
+  </section>;
 }
 
 interface Props {
   id: ExternalCatalog;
-  text: string;
   compact: boolean;
   query: UseQueryResult<CatalogResult>;
 }
 
-export default function CatalogResults({ id, text, compact, query }: Props) {
+export default function CatalogResults({ id, compact, query }: Props) {
   const t = useT();
   const name = catalogNames[id];
-  const state = query.data?.state ?? "unavailable";
   const tracks = query.data?.items ?? [];
-  const failed = state === "limited" || state === "unavailable";
-  const [item, setItem] = useState<ImportItem | null>(null);
-  const [waiting, setWaiting] = useState(false);
-  const [error, setError] = useState("");
-  const [picked, setPicked] = useState("");
-  const pick = (url: string) => {
-    setPicked(url);
-    playCatalog([{ title: "", artist: "", durationMs: null, url }], 0);
-  };
-  const pickSpotify = async () => {
-    setWaiting(true);
-    setError("");
-    try {
-      const trackId = await call("catalog:spotify", text);
-      if (trackId) pick("spotify:track:" + trackId);
-    } catch {
-      setError(t.catalogUnavailable);
-    } finally {
-      setWaiting(false);
-    }
-  };
-  const paste = async () => {
-    const link = await askText(t.catalogPaste, t.play, "https://open.spotify.com/track/…", 1024);
-    if (!link) return;
-    const parsed = linkItem(link);
-    if (!parsed) return setError(t.catalogBadLink);
-    setError("");
-    pick(link);
-  };
+  const action=useCatalogAction();
   return (
     <section className="catalog-card" data-catalog={id} aria-label={name}>
       <div className="catalog-heading">
@@ -190,48 +218,27 @@ export default function CatalogResults({ id, text, compact, query }: Props) {
           </button>
         )}
       </div>
-      {id === "spotify" && (state === "website" || failed) && !query.isPending ? (
-        <>
-          <p>{t.catalogSpotifyHint}</p>
-          <div className="catalog-spotify">
-            <button type="button" className="s-btn" disabled={waiting} onClick={() => void pickSpotify()}>
-              {waiting ? t.loadingMore : t.catalogPickSpotify}
-            </button>
-            <button type="button" className="catalog-action" onClick={() => void paste()}>
-              {t.catalogByLink}
-            </button>
-          </div>
-          {picked && (
-            <button className="s-btn" onClick={() => setItem(linkItem(picked))}>
-              {t.addToPlaylist}
-            </button>
-          )}
-          {error && <p role="alert">{error}</p>}
-        </>
-      ) : query.isPending ? (
+      {query.isPending ? (
         <p role="status">{t.loadingMore}</p>
-      ) : failed ? (
-        <div>
-          <p>{state === "limited" ? t.catalogLimit : t.catalogUnavailable}</p>
-          <button type="button" className="catalog-action" onClick={() => void query.refetch()} disabled={query.isFetching}>
-            {t.retry}
-          </button>
-        </div>
       ) : !tracks.length ? (
         <p>{t.noResults}</p>
       ) : (
+        <>
+        {!compact && <p className="catalog-hint">{t.catalogLinkHint}</p>}
         <ol>
-          {tracks.slice(0, compact ? 2 : 10).map((track) => (
-            <li key={track.url} className="flex items-center gap-1">
+          {tracks.slice(0, compact ? 2 : 10).map((track,index) => (
+            <li key={track.url} className="catalog-entry flex items-center gap-1" {...action.rowMenu(tracks,index,track.title)}>
               <button
                 type="button"
                 className="catalog-track min-w-0 flex-1"
                 title={t.catalogOpen(name)}
-                onClick={() => playCatalog(tracks, tracks.indexOf(track))}
+                aria-busy={action.busy===track.url}
+                onClick={songClick(()=>void action.run(tracks,index))}
               >
+                {!compact && <span className="catalog-number" aria-hidden="true">{String(index+1).padStart(2,"0")}</span>}
                 <span className="min-w-0 flex-1">
                   <strong className="block truncate">{track.title}</strong>
-                  <span className="block truncate text-muted">{track.artist}</span>
+                  <span className="block truncate text-muted">{action.busy===track.url?t.loadingMore:track.artist||name}</span>
                 </span>
                 {!compact && !!track.durationMs && <span className="text-muted tabular-nums">{duration(track.durationMs)}</span>}
                 <Icon name="play" size={15} className="shrink-0 text-muted" />
@@ -241,20 +248,16 @@ export default function CatalogResults({ id, text, compact, query }: Props) {
                 className="s-ib shrink-0"
                 title={t.addToPlaylist}
                 aria-label={t.addToPlaylist + " · " + track.title}
-                onClick={() => setItem({ title: track.title, artist: track.artist, durationMs: track.durationMs })}
+                onClick={() => void action.run(tracks, index,"add")}
               >
                 <Icon name="playlistAdd" size={17} />
               </button>
             </li>
           ))}
         </ol>
+        </>
       )}
-      <div className="catalog-foot">
-        <button type="button" className="catalog-action" onClick={() => void call("shell:open", searchUrl(id, text))}>
-          {id === "spotify" ? t.catalogBrowser : t.catalogSearch(name)} <Icon name="external" size={13} />
-        </button>
-      </div>
-      {item && <ChooseTrack item={item} close={() => setItem(null)} />}
+      {action.dialog}
     </section>
   );
 }

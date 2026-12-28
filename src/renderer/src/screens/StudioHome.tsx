@@ -1,3 +1,6 @@
+import { songClick } from "@/lib/songClick";
+import {Dislike} from "@/components/player/Taste";
+import {useList} from "@/state/taste";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
 import { artwork, type Playlist, type Track } from "@shared/types";
@@ -123,9 +126,9 @@ function Heading({ title, action, onAction }: { title: string; action?: string; 
   );
 }
 
-function Card({ cover, title, sub, on, playing, onClick, round = false }: { cover: string | null; title: string; sub: string; on?: boolean; playing?: boolean; onClick: () => void; round?: boolean }) {
+function Card({ cover, title, sub, on, playing, onClick, round = false }: { cover: string | null; title: string; sub: string; on?: boolean; playing?: boolean; onClick: React.MouseEventHandler<HTMLButtonElement>; round?: boolean }) {
   return (
-    <button type="button" onClick={onClick} className="group min-w-0 text-left">
+    <button type="button" onClick={onClick} className="group block w-full min-w-0 text-left">
       <span className={`relative block aspect-square overflow-hidden bg-white/[0.06] ${round ? "rounded-full" : "rounded-[var(--r2)]"}`}>
         {cover ? <img src={artwork(cover, "t300x300") ?? undefined} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover" /> : <span className="stipple-night block h-full w-full" />}
         {!round && (
@@ -149,7 +152,7 @@ function Recent({ tracks }: { tracks: Track[] }) {
   return (
     <div className={ONE_ROW}>
       {tracks.map((tr, i) => (
-        <Card key={tr.id} cover={tr.artworkUrl} title={tr.title} sub={tr.artist} on={tr.id === currentId} playing={playing} onClick={() => (tr.id === currentId ? player.toggle() : player.playFrom(tracks, i, STATIC))} />
+        <div className="group relative min-w-0 song-card" key={tr.id}><Card cover={tr.artworkUrl} title={tr.title} sub={tr.artist} on={tr.id === currentId} playing={playing} onClick={songClick(()=>tr.id===currentId?player.toggle():player.playFrom(tracks,i,STATIC,true))} /><Dislike track={tr}/></div>
       ))}
     </div>
   );
@@ -208,7 +211,7 @@ function ScListening() {
     // newest first, as the server sends them
     return (q.data ?? []).map((x) => byId.get(x.id)).filter((tr): tr is Track => !!tr);
   }, [tq.data, q.data]);
-  const tracks = useVisibleTracks(ordered).slice(0, 12);
+  const tracks = useList(useVisibleTracks(ordered),"feed").slice(0, 12);
   if (!tracks.length) return null;
   return (
     <section className="mb-6">
@@ -276,17 +279,16 @@ function FeedRows() {
   const t = useT();
   const q = useFeed(true);
   const all = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
-  const tracks = useVisibleTracks(all).slice(0, 8);
+  const tracks = useList(useVisibleTracks(all),"feed").slice(0, 8);
   const currentId = usePlayer((s) => s.queue[s.index]?.id ?? null);
   if (!tracks.length) return null;
   return (
     <div>
       {tracks.map((tr, i) => (
+        <div key={tr.id} className="feed-song group">
         <button
-          key={tr.id}
           type="button"
-          onDoubleClick={() => player.playFrom(tracks, i, STATIC)}
-          onKeyDown={(e) => e.key === "Enter" && player.playFrom(tracks, i, STATIC)}
+          onClick={songClick(()=>player.playFrom(tracks,i,STATIC,true))}
           onContextMenu={(e) => {
             e.preventDefault();
             useUi.getState().openMenu(e.clientX, e.clientY, tr);
@@ -300,7 +302,7 @@ function FeedRows() {
             <span className="block truncate text-[11.5px] text-[var(--s-dim)]">{tr.artist}</span>
           </span>
           <span className="w-12 pr-1 text-right text-[11.5px] tabular-nums text-[var(--s-dim)]">{duration(tr.durationMs)}</span>
-        </button>
+        </button><Dislike track={tr}/></div>
       ))}
       <p className="sr-only">{t.feed}</p>
     </div>

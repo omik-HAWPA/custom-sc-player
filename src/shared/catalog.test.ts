@@ -1,13 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { catalogEmbed, catalogQuery, linkItem, searchUrl, selectedCatalogs, spotifyTrackId } from "./catalog.ts";
+import { catalogOrder, catalogFallback, catalogItem, catalogEmbed, catalogQuery, linkItem, selectedCatalogs, spotifyTrackId } from "./catalog.ts";
 import { appleTracks, youtubeTracks } from "./catalogTracks.ts";
 
-test("the selected catalog never falls back to another source", () => {
+test("only query the selected catalogs initially", () => {
   for (const id of ["apple", "soundcloud", "spotify", "youtube"] as const) {
     assert.deepEqual(selectedCatalogs(id), [id]);
   }
   assert.deepEqual(selectedCatalogs("all"), ["soundcloud", "youtube", "spotify", "apple"]);
+});
+
+test("show one labelled fallback list only after failure, never for a link or an empty result", () => {
+  for (const id of ["apple","spotify","youtube"] as const) {
+    for (const state of ["limited","unavailable"] as const)
+      assert.equal(catalogFallback(id,"track",{state,items:[]}),true);
+    assert.equal(catalogFallback(id,"track",undefined,true),true);
+    assert.equal(catalogFallback(id,"track"),false);
+    assert.equal(catalogFallback(id,"track",{state:"ok",items:[]}),false);
+    assert.equal(catalogFallback(id,"spotify:track:abc",undefined,true),false);
+  }
+  assert.equal(catalogFallback("all","track",undefined,true),false);
+  assert.equal(catalogFallback("soundcloud","track",undefined,true),false);
 });
 
 test("sharing URLs and private links are not forwarded to other catalogs", () => {
@@ -21,9 +34,6 @@ test("sharing URLs and private links are not forwarded to other catalogs", () =>
   ])
     assert.equal(catalogQuery(q), "");
   assert.equal(catalogQuery("  Трек №2 "), "Трек №2");
-  const url = new URL(searchUrl("spotify", "песня a/b + 1?"));
-  assert.equal(url.origin, "https://open.spotify.com");
-  assert.equal(decodeURIComponent(url.pathname.split("/")[2]!), "песня a/b + 1?");
 });
 
 test("Spotify track selection accepts only track pages and drops share parameters", () => {
@@ -83,4 +93,39 @@ test("embeds are pinned to an approved host, track and protocol", () => {
     "javascript:alert(1)",
   ])
     assert.equal(catalogEmbed(link), null);
+});
+
+test("catalog playback uses search metadata before resolving a pasted link",()=>{
+  const base={title:"",artist:"",durationMs:null};
+  const track={title:"Glass",artist:"Studio",durationMs:92000};
+  const url="https://music.apple.com/gb/album/example/123?i=456";
+  assert.deepEqual(catalogItem({...track,url}),track);
+  assert.deepEqual(catalogItem({...base,url}),{...base,ref:"apple:gb456"});
+  assert.deepEqual(catalogItem({...base,url:"https://music.apple.com/us/song/123/"}),{...base,ref:"apple:us123"});
+  assert.deepEqual(catalogItem({...base,url:"https://music.youtube.com/watch?v=0123456789A"}),{...base,ref:"youtube:0123456789A"});
+  assert.equal(catalogItem({...base,url:"https://music.apple.com.invalid/gb/album/test/123?i=456"}),null);
+});
+test("YouTube type labels are not treated as an artist during matching",()=>{
+  const column = (runs: unknown[]) => ({ musicResponsiveListItemFlexColumnRenderer: { text: { runs } } });
+  const result=youtubeTracks({musicResponsiveListItemRenderer:{
+    flexColumns:[column([{text:"Moon"}]),column([{text:"Композиция"},{text:" • "},{text:"Demo Artist"},{text:"2:30"}])],
+    playlistItemData:{videoId:"0123456789A"}
+  }});
+  assert.equal(result[0]?.artist,"Demo Artist");
+  assert.equal(result[0]?.durationMs,150000);
+});
+
+test("catalog order promotes only playable recording matches and preserves every other row", () => {
+  const song = {title:"Pulse", artist:"Orbit", durationMs:124000, playability:"ok"};
+  const remix = {...song,title:"Pulse (Remix)"};
+  const cover = {...song,artist:"Another"};
+  const long = {...song,durationMs:150000};
+  const blocked = {...song,playability:"blocked"};
+  const upload = {...song,title:"Orbit - Dawn",artist:"Label"};
+  const tracks = [remix,cover,long,blocked,song,upload];
+  const hit = {title:"PULSE",artist:"orbit",url:"",durationMs:125000};
+  assert.deepEqual(catalogOrder(tracks,[{...hit,title:"Dawn"},hit,hit]), [upload,song,remix,cover,long,blocked]);
+  assert.equal(catalogOrder(tracks,undefined),tracks);
+  assert.equal(catalogOrder(tracks,[{...hit,artist:""}]),tracks);
+  assert.equal(tracks[0],remix);
 });

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, type IpcMainInvokeEvent } from "electron";
+import { app, safeStorage, BrowserWindow, clipboard, dialog, ipcMain, Menu, session, shell, type IpcMainInvokeEvent } from "electron";
 import { RENDERER_DEFAULTS, type AuthStatus, type InvokeChannel, type InvokeMap, type PlayerCommand, type PlayerInfo, type RendererState, type Result } from "@shared/ipc";
 import type { MusicProvider, SearchKind } from "@shared/provider";
 import { appId, repositoryUrl } from "@shared/release";
@@ -19,13 +19,15 @@ import { flushFollows } from "./local-follows";
 import { flushLocalLikes, savedPlaylists, setPlaylistSaved, visiblePlaylists, withLocalLikes } from "./local-likes";
 import { addDroppedFiles, addLocalFiles, flushLocalTracks, isLocalTrack, localLibrary, removeLocalTrack, serveLocalTracks, showLocalTrack, withLocalTracks } from "./local-tracks";
 import { addLocal, copiesOf, copyLocal, createLocal, deleteLocal, exportLocal, importLocal, flushLocalPlaylists, isLocal, localIds, localPlaylist, localPlaylists, localTracks, MAX_TRACKS, renameLocal, setLocalTracks } from "./local-playlists";
-import { communityLyrics, flushLyrics, forgetLyrics, lyricsFor, ownText, pickLyrics, searchLyrics, setCommunityLyrics, setOwnLyrics } from "./lyrics";
+import { credentials, providers } from "./lyric-sources";
+import type { LyricRequest,Provider } from "@shared/types";
+import { lyricOptions,clearLyrics, communityLyrics, flushLyrics, forgetLyrics, lyricsFor, ownText, pickLyrics, searchLyrics, setCommunityLyrics, setOwnLyrics } from "./lyrics";
 import { deleteModel, downloadModel, flushLyricsSync, onSyncStatus, syncedBefore, syncStatus, syncWords } from "./lyrics-sync";
 import { auth, authStatus, chromeUserAgent, provider, ScError, scSession, finishBrowserSignIn, friendFromArgs, registerLinks, startBrowserSignIn, stopBrowserSignIn, toErrorInfo, tokenFromArgs, waitingForBrowser } from "./soundcloud";
 import { flushAlternatives } from "./soundcloud/alternatives";
 import { m } from "./i18n";
 import { searchCatalog } from "./catalogSearch";
-import { pickSpotify } from "./spotifySearch";
+import { refreshPlayerShortcuts } from "./system/playerShortcuts";
 import { readImport, resolveItem } from "./import/sources";
 import { openVkBookmark, readVk } from "./import/vk";
 import * as rooms from "./rooms";
@@ -157,7 +159,7 @@ function importItem(v: unknown): ImportItem {
 }
 function syncRequest(v: unknown): SyncRequest {
   const q = (typeof v === "object" && v !== null ? v : bad("request")) as Record<string, unknown>;
-  const source = q.source === "lrclib" || q.source === "betterlyrics" || q.source === "unison" || q.source === "own" ? q.source : bad("source");
+  const source = providers.includes(q.source as Provider) || q.source === "own" ? q.source as Provider|"own" : bad("source");
   const plain = typeof q.plain === "string" && q.plain.length < 50_000 ? q.plain : bad("words");
   const times = q.times === undefined ? undefined : Array.isArray(q.times) && q.times.length <= 2000 && q.times.every((t) => typeof t === "number" && Number.isFinite(t)) ? (q.times as number[]) : bad("times");
   return { trackId: id(q.trackId), source, lyricsId: typeof q.lyricsId === "number" && Number.isSafeInteger(q.lyricsId) && q.lyricsId >= 0 ? q.lyricsId : bad("lyrics id"), plain, ...(times ? { times } : {}) };
@@ -313,14 +315,21 @@ function registerIpc() {
   handle("data:related", (_e, t) => data.getRelated(id(t)));
   handle("data:trackDetails", (_e, t) => data.getTrackDetails(id(t)));
   handle("data:alternatives", (_e, t, deep) => data.getAlternatives(id(t), deep === true));
-  handle("lyrics:get", (_e, q) => {
-    const o = (q ?? {}) as Record<string, unknown>;
-    return lyricsFor({ trackId: id(o.trackId), artist: str(o.artist, "artist"), title: str(o.title, "title"), durationMs: typeof o.durationMs === "number" ? o.durationMs : 0 });
+  credentials({
+    seal: s=>safeStorage.encryptString(s).toString("base64"),
+    open: s=>safeStorage.decryptString(Buffer.from(s,"base64")),
   });
-  handle("lyrics:search", (_e, text) => searchLyrics(str(text, "text")));
-  handle("lyrics:pick", (_e, t, hit, replaceOwn) => {
-    const source = hit?.source === "unison" || hit?.source === "lrclib" ? hit.source : bad("source");
-    return pickLyrics(id(t), { id: id(hit.id), source, artist: str(hit.artist, "artist").slice(0, 256), title: str(hit.title, "title").slice(0, 256) }, replaceOwn === true);
+  const lyricInput=(o:LyricRequest)=>({ trackId:id(o.trackId),artist:str(o.artist,"artist"),title:str(o.title,"title"),
+    album:typeof o.album==="string"?o.album.slice(0,256):"",durationMs:Number.isFinite(o.durationMs)?o.durationMs:0 });
+  handle("lyrics:get", (_e,q)=>lyricsFor(lyricInput(q)));
+  handle("lyrics:search",(_e,text,q,src)=>searchLyrics(str(text,"text"),q?lyricInput(q):undefined,src));
+  handle("lyrics:options",(_e,change,key,client)=>lyricOptions(change,key,client));
+  handle("lyrics:clear",()=>clearLyrics());
+  handle("lyrics:pick",(_e,t,hit,replaceOwn)=>{
+    if(!hit||!providers.includes(hit.source))return bad("source");
+    if(!hit.token&&hit.source!=="unison"&&hit.source!=="lrclib")return bad("source");
+    return pickLyrics(id(t),{id:hit.token?0:id(hit.id),source:hit.source,token:hit.token?str(hit.token,"token"):undefined,
+      artist:str(hit.artist,"artist").slice(0,256),title:str(hit.title,"title").slice(0,256)},replaceOwn===true);
   });
   handle("lyrics:setOwn", (_e, q, text) => {
     const o = (q ?? {}) as Record<string, unknown>;
@@ -437,7 +446,6 @@ function registerIpc() {
     id === "youtube" || id === "apple" || id === "spotify" ? id : bad("catalog"),
     str(q, "query"), language === "ru" ? "ru" : "en",
   ));
-  handle("catalog:spotify", (_e, text) => pickSpotify(str(text, "query"), main));
   handle("data:search", (_e, q, kind, c) => data.search(str(q, "query"), kinds.includes(kind) ? kind : bad("kind"), cursor(c)));
   handle("data:suggest", (_e, q) => data.searchSuggestions(str(q, "query")));
   handle("data:stream", (_e, t) => data.getStreamUrl(id(t)));
@@ -880,7 +888,7 @@ void app.whenReady().then(async () => {
     );
   }
   const p = prefs();
-  main = timed("window", () => createMainWindow({ startHidden: startedHidden() && p.startMinimized, closeToTray: () => prefs().closeToTray, quitting: () => quitting }));
+  main = timed("window", () => createMainWindow({ nativeCaption: p.nativeCaption === true, startHidden: startedHidden() && p.startMinimized, closeToTray: () => prefs().closeToTray, quitting: () => quitting }));
   main.once("ready-to-show", () => log("main", `start: our code at ${scriptStartMs} ms, modules loaded at ${modulesLoadedMs} ms, ready in ${readyMs} ms, window in ${Math.round(process.uptime() * 1000)} ms`));
   // an empty window (the page never drawn) leaves nothing in the log otherwise: what failed, and with which graphics
   main.webContents.on("render-process-gone", (_e, d) => log("main", `page process gone: ${d.reason} (exit ${d.exitCode})`));
@@ -907,6 +915,9 @@ void app.whenReady().then(async () => {
     // an AppImage writes its menu entry first: the link handler is that entry
     timed("menu entry", integrateLinux);
     timed("links", registerLinks);
+    if (process.platform === "win32" && !process.env.PORTABLE_EXECUTABLE_DIR) {
+      timed("desktop icon", () => refreshPlayerShortcuts(app.getPath("desktop"), process.execPath, process.resourcesPath));
+    }
   }
   // Windows forgets the taskbar buttons while the window is hidden
   main.on("show", () => updateThumbar(main, playerInfo, command, true));

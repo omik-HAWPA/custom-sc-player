@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { WindowActivity } from "@shared/ipc";
+import {staging} from "./stage";
 import { on } from "./sky";
 
 /**
@@ -20,6 +21,7 @@ function update() {
 
 export function initActivity() {
   document.documentElement.dataset.activity = current;
+  if(staging){fromMain='active';update()}
   on("win:activity", (a) => {
     fromMain = a;
     update();

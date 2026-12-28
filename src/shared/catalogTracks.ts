@@ -46,7 +46,9 @@ export function youtubeTracks(raw: unknown) {
     if (!/^[\w-]{11}$/.test(id)) return;
     const details = columns[1] ?? [];
     const artists = details.filter((run) => text(item(item(run.navigationEndpoint).browseEndpoint).browseId).startsWith("UC"));
-    const artist = artists.length ? artists.map((run) => text(run.text)).join(", ") : text(details[0]?.text);
+    // Localized result type labels are not artist names.
+    const artist = artists.length ? artists.map((run) => text(run.text)).join(", ") :
+      details.map(r=>text(r.text)).find(v=>v && !/^(?:песня|композиция|трек|видео|клип|song|video|track|music video|[•·,–—]|\d{1,3}(:\d\d){1,2})$/iu.test(v)) ?? "";
     const length = details.map((r) => text(r.text)).find((v) => /^\d{1,3}(:\d\d){1,2}$/.test(v));
     tracks.push({
       title: text(first?.text), artist, url: "https://music.youtube.com/watch?v=" + id,

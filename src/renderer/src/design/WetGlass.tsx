@@ -123,6 +123,19 @@ export default function WetGlass({ raw = false }: { raw?: boolean }) {
       map = tile(1),
       dis = map.getContext("2d", { alpha: false })!;
     const water = new Water();
+    // Encode normals asynchronously. One pending map is enough even on a busy GPU.
+    let pending = false, disposed = false, url = "";
+    const publish = () => {
+      pending = true;
+      map.toBlob(blob => {
+        pending = false;
+        if (disposed || !blob || getActivity() === "hidden") return;
+        const old = url;
+        url = URL.createObjectURL(blob);
+        image.setAttribute("href", url);
+        if (old) URL.revokeObjectURL(old);
+      });
+    };
     let w = 0,
       h = 0,
       frame = 0,
@@ -177,7 +190,7 @@ export default function WetGlass({ raw = false }: { raw?: boolean }) {
         mask = now;
       }
       const distort =
-        config.refract > 0 && !lite && now - lastMap >= 1000 / (p.save ? 10 : p.quality === "ultra" ? 45 : p.quality === "medium" ? 15 : 24) - 1;
+        !pending && config.refract > 0 && !lite && now - lastMap >= 1000 / (p.save ? 10 : p.quality === "ultra" ? 45 : p.quality === "medium" ? 15 : 24) - 1;
       if (!wet && !water.beads.length && !water.traces.length && lastMap < 0) return;
       water.step(dt, w, h, config, physics, wet);
       ctx.clearRect(0, 0, w, h);
@@ -214,7 +227,7 @@ export default function WetGlass({ raw = false }: { raw?: boolean }) {
       }
       ctx.globalAlpha = 1;
       if (distort) {
-        image.setAttribute("href", map.toDataURL());
+        publish();
         lastMap = now;
       }
       if (!wet && !water.beads.length && !water.traces.length && distort) lastMap = -1;
@@ -232,7 +245,9 @@ export default function WetGlass({ raw = false }: { raw?: boolean }) {
       off();
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", resize);
+      disposed = true;
       image.removeAttribute("href");
+      if (url) URL.revokeObjectURL(url);
       map.width = 0;
     };
   }, [mounted, p, lite, d.layer]);

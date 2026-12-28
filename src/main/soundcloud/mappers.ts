@@ -30,6 +30,7 @@ export interface RawTranscoding {
 }
 
 export interface RawTrack {
+  bpm?: number; key_signature?: string; isrc?: string;
   id: number;
   kind?: string;
   title?: string;
@@ -42,7 +43,7 @@ export interface RawTrack {
   policy?: string;
   media?: { transcodings?: RawTranscoding[] };
   track_authorization?: string;
-  publisher_metadata?: { artist?: string | null; release_title?: string | null } | null;
+  publisher_metadata?: { isrc?: string; artist?: string | null; release_title?: string | null } | null;
   playback_count?: number | null;
   likes_count?: number | null;
   reposts_count?: number | null;
@@ -139,6 +140,12 @@ export function mapTrack(raw: RawTrack | undefined): Track | null {
     waveformUrl: raw.waveform_url ?? null,
     permalinkUrl: raw.permalink_url ?? "",
     playability: playability(raw),
+    ...(raw.genre ? {genre:raw.genre} : {}),
+    ...(raw.tag_list ? {tags:tags(raw.tag_list).slice(0,20)} : {}),
+    ...(raw.bpm ? {bpm:raw.bpm} : {}),
+    ...(raw.key_signature ? {key:raw.key_signature} : {}),
+    ...(raw.publisher_metadata?.release_title ? {album:raw.publisher_metadata.release_title} : {}),
+    ...(raw.isrc || raw.publisher_metadata?.isrc ? {isrc:raw.isrc || raw.publisher_metadata?.isrc} : {}),
   };
 }
 

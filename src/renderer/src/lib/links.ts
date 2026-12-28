@@ -51,7 +51,7 @@ export async function openLink(text: string, opts: { saveUser?: boolean } = {}) 
   } else if (resolved.kind === "playlist") {
     go({ name: "playlist", id: resolved.playlist.id });
   } else {
-    player.playFrom([resolved.track], 0, { kind: "static" });
+    player.playFrom([resolved.track], 0, { kind: "static" },true);
   }
   return resolved;
 }

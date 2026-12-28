@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalize, original, recipe, panePreset, shower, snowfall, parts, layout, type Field } from "./model.ts";
+import { easeInOut, letters, travelTime, effects } from "./lyricMotion.ts";
+import { lyricEffect, normalize, original, recipe, panePreset, shower, snowfall, parts, layout, type Field } from "./model.ts";
 import { combine, Water, type Bead } from "./water.ts";
 import { schema } from "./schema.ts";
 
@@ -77,4 +78,50 @@ test("older themes gain snow defaults and winter presets round trip independentl
     assert.deepEqual(normalize(JSON.parse(JSON.stringify(snapshot))),snapshot);
   }
   assert.equal(normalize({snow:{shape:"unknown",count:1e9}}).snow.count,800);
+});
+
+test("old layouts keep their waveform and all seek modes survive preset round trips",()=>{
+  assert.equal(normalize({}).timeline.style,"wave");
+  for(const style of ["cat","slider","wave"]){
+    const timeline={...original.timeline,style,animate:false};
+    assert.deepEqual(normalize(JSON.parse(JSON.stringify({timeline}))).timeline,timeline);
+  }
+  assert.equal(normalize({timeline:{style:"invalid"}}).timeline.style,"wave");
+});
+
+test("lyric motion presets retain layout, per-effect tuning and the classic option",()=>{
+  const edited=normalize({lyrics:{size:39,wrap:false,align:"right",speed:125}});
+  assert.equal(edited.lyrics.animation,"smooth");
+  for(const name of effects){
+    const changed={...edited,...lyricEffect(edited,name)};
+    assert.equal(changed.lyrics.size,39);
+    assert.equal(changed.lyrics.wrap,false);
+    assert.equal(changed.lyrics.align,"right");
+    assert.equal(normalize(JSON.parse(JSON.stringify(changed))).lyrics.animation,name);
+    assert.equal(lyricEffect(changed,"smooth").lyrics.speed,125);
+  }
+});
+test("letter timing preserves graphemes, spaces, background vocals and exact word onsets",()=>{
+  const o=original.lyrics;
+  const line={t:4,text:"я\u0301 👩‍🚀",words:[{text:"я\u0301 ",t:4,end:4.7},{text:"👩‍🚀",t:5,end:5.2,bg:true}]};
+  const glyphs=letters(line,6,o);
+  assert.deepEqual(glyphs.map(g=>g.text),["я\u0301"," ","👩‍🚀"]);
+  assert.equal(glyphs[2]?.at,5);
+  assert.equal(glyphs[2]?.bg,true);
+  assert.ok(glyphs[2]!.span<=.201);
+  const approx=letters({text:"Пример",t:1},2,o);
+  assert.ok(approx[0]!.at<approx[5]!.at);
+  assert.ok(approx[5]!.at+approx[5]!.span<=2);
+});
+test("fast and overlapping lines have bounded travel, easing never overshoots",()=>{
+  assert.equal(travelTime(original.lyrics,-.1),0);
+  assert.ok(travelTime(original.lyrics,.33)<330);
+  assert.equal(travelTime({...original.lyrics,animation:"off"},3),0);
+  let last=0;
+  for(let i=0;i<=100;i++){
+    const current=easeInOut(i/100,90);
+    assert.ok(current>=last&&current<=1);
+    last=current;
+  }
+  assert.equal(last,1);
 });

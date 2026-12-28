@@ -1,7 +1,7 @@
 {
   "name": "custom-sc-player",
   "productName": "sc player",
-  "version": "2.4.6",
+  "version": "2.4.7",
   "private": true,
   "description": "Custom SC Player for Windows",
   "author": "waterlil",
@@ -20,7 +20,7 @@
     "icon": "node scripts/make-icon.mjs",
     "dist": "node scripts/dist.mjs",
     "test": "node --test \"src/**/*.test.ts\"",
-    "pack:windows": "electron-builder --win nsis --x64 --publish never"
+    "pack:windows": "node scripts/shortcut-icon.mjs && electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -135,7 +135,8 @@
       }
     },
     "win": {
-      "icon": "build/icon.png",
+      "extraResources": [{ "from": "build/sc-player.ico", "to": "sc-player.ico" }],
+      "icon": "build/sc-player.ico",
       "target": [
         "nsis"
       ],
@@ -150,9 +151,9 @@
       ]
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": false,
+      "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "shortcutName": "SC Player Жидкое стекло",
       "artifactName": "custom-sc-player-setup-${version}-${arch}.${ext}"

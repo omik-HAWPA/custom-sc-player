@@ -7,6 +7,12 @@ export class LyricsCache {
   private readonly values = new Map<number, { result: Answer; until: number }>();
   private readonly pending = new Map<number, { stop: AbortController; response: Promise<Answer> }>();
 
+  clear() {
+    this.values.clear();
+    for (const { stop } of this.pending.values()) stop.abort();
+    this.pending.clear();
+  }
+
   delete(id: number) {
     this.values.delete(id);
     this.pending.get(id)?.stop.abort();

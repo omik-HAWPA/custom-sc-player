@@ -1,3 +1,6 @@
+import { songClick } from "@/lib/songClick";
+import {Dislike} from "@/components/player/Taste";
+import {useTaste,useBlocked} from "@/state/taste";
 import { memo, type KeyboardEvent } from "react";
 import { artwork, type Track } from "@shared/types";
 import { useT } from "@/i18n";
@@ -14,7 +17,7 @@ export const ROW_HEIGHT = 56;
 /** Yellow marker stroke at the left edge of the playing row. */
 function MarkerStroke() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 8 56" preserveAspectRatio="none" className="absolute left-0 top-1 h-[calc(100%-0.5rem)] w-2 text-glow">
+    <svg aria-hidden="true" viewBox="0 0 8 56" preserveAspectRatio="none" className="marker-edge absolute left-0 top-1 h-[calc(100%-0.5rem)] w-2 text-glow">
       <path d="M4.2 2 C 3.1 14, 5 27, 3.6 40 C 3.2 46, 4.6 51, 4 54" fill="none" stroke="currentColor" strokeWidth={4} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
     </svg>
   );
@@ -30,10 +33,11 @@ interface Props {
 
 /**
  * One track. Plain and readable — no filters here, there are thousands of these. The playing one gets the marker
- * stroke, a scratched ✦ and its title in --glow. Double-click or Enter plays; ↑/↓ move between rows.
+ * stroke, a scratched ✦ and its title in --glow. Click or Enter plays; ↑/↓ move between rows.
  */
 function TrackRow({ track, index, current, playing, onPlay }: Props) {
   const t = useT();
+  const denied=useBlocked(track),dim=useTaste(s=>s.flags.dim);
   const go = useNav((s) => s.go);
   const openMenu = useUi((s) => s.openMenu);
   // a protected track plays through another upload when substitution is on (and one exists)
@@ -72,26 +76,26 @@ function TrackRow({ track, index, current, playing, onPlay }: Props) {
 
   return (
     <div
-      role="row"
+      role="row" data-disliked={denied&&dim?"yes":undefined}
       tabIndex={0}
       aria-current={current || undefined}
       aria-disabled={unplayable || undefined}
       title={hint}
-      onDoubleClick={() => onPlay(index)}
+      onClick={songClick(()=>onPlay(index))}
       onContextMenu={(e) => {
         e.preventDefault();
         openMenu(e.clientX, e.clientY, track);
       }}
       onKeyDown={onKey}
-      className={`group relative grid h-full grid-cols-[2.25rem_2.75rem_minmax(0,1fr)_auto_3.5rem] items-center gap-3 rounded-md pl-3 pr-2 outline-offset-[-2px] hover:bg-[var(--row-hover)] ${unplayable ? "opacity-45" : ""}`}
+      className={`group relative grid h-full cursor-pointer select-none track-grid items-center rounded-md outline-offset-[-2px] hover:bg-[var(--row-hover)] ${unplayable ? "opacity-45" : ""}`}
     >
       {current && <MarkerStroke />}
       <button
         type="button"
         tabIndex={-1}
         aria-label={`${t.play}: ${track.title}`}
-        onClick={() => onPlay(index)}
-        className="grid h-8 w-8 place-items-center font-type text-xs text-muted"
+        onClick={e=>{if(e.detail<=1)onPlay(index)}}
+        className="track-play grid h-8 w-8 place-items-center font-type text-xs text-muted"
       >
         {current ? (
           <span className={`text-base text-glow ${playing ? "" : "opacity-70"}`} aria-hidden="true">
@@ -108,9 +112,9 @@ function TrackRow({ track, index, current, playing, onPlay }: Props) {
         {track.artworkUrl && <img src={artwork(track.artworkUrl, "large") ?? undefined} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" draggable={false} />}
       </div>
       <div className="min-w-0">
-        <button type="button" tabIndex={-1} onClick={() => go({ name: "track", id: track.id })} className={`block max-w-full truncate text-left text-[0.95rem] font-medium hover:underline ${current ? "text-glow" : "text-text"}`}>
+        <span className={`block max-w-full truncate text-left text-[0.95rem] font-medium ${current ? "text-glow" : "text-text"}`}>
           {track.title}
-        </button>
+        </span>
         <div className="flex min-w-0 items-center gap-2 text-sm text-muted">
           <button type="button" tabIndex={-1} className="truncate hover:text-text hover:underline" onClick={() => go({ name: "profile", userId: track.user.id })}>
             {track.artist}
@@ -118,7 +122,8 @@ function TrackRow({ track, index, current, playing, onPlay }: Props) {
           {badge && <span className={`shrink-0 rounded-sm border border-current px-1 font-type text-[0.65rem] uppercase leading-4 ${alt ? "text-glow" : ""}`}>{badge}</span>}
         </div>
       </div>
-      <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+      <div className="track-actions flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+        <Dislike track={track}/>
         <button type="button" aria-label={t.addToPlaylist} title={t.addToPlaylist} className="grid h-8 w-8 place-items-center rounded-full text-muted hover:text-text"
           onDoubleClick={(e) => e.stopPropagation()} onClick={() => useUi.getState().openPicker(track)}>
           <Icon name="playlistAdd" size={18} />
@@ -135,7 +140,7 @@ function TrackRow({ track, index, current, playing, onPlay }: Props) {
           <Icon name="queue" size={18} />
         </button>
       </div>
-      <div className="text-right font-type text-xs text-muted tabular-nums">{duration(track.durationMs)}</div>
+      <div className="whitespace-nowrap text-right font-type text-xs text-muted tabular-nums">{duration(track.durationMs)}</div>
     </div>
   );
 }

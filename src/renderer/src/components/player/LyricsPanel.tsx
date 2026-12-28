@@ -1,8 +1,12 @@
+import { LetterLine } from "./LyricMotion";
+import { flowing } from "@/design/lyricMotion";
+import { useDesign } from "@/design/store";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { largestMove } from "@shared/fitTiming";
-import type { Lyrics, LyricsHit, SyncRequest, Track } from "@shared/types";
+import {names,useSources} from "../settings/SourceSettings";
+import type { Provider,Lyrics, LyricsHit, SyncRequest, Track } from "@shared/types";
 import { useT } from "@/i18n";
 import { duration } from "@/lib/format";
 import { currentTime } from "@/audio/engine";
@@ -21,6 +25,11 @@ import Icon from "../ui/Icon";
 const key = (id: number) => ["lyrics", id] as const;
 
 const SOURCES = {
+  paxsenix:{name:names.paxsenix,url:"https://lyrics.paxsenix.org"},
+  deezer:{name:names.deezer,url:"https://www.deezer.com"},
+  netease:{name:names.netease,url:"https://music.163.com"},
+  qq:{name:names.qq,url:"https://y.qq.com"},
+  kugou:{name:names.kugou,url:"https://www.kugou.com"},
   lrclib: { name: "LRCLIB", url: "https://lrclib.net" },
   betterlyrics: { name: "Better Lyrics", url: "https://betterlyrics.org" },
   unison: { name: "Unison · Better Lyrics", url: "https://betterlyrics.org" },
@@ -84,7 +93,23 @@ function PanelCredit({ track }: { track: Track }) {
   );
 }
 
-const lyricsOf = (track: Track) => call("lyrics:get", { trackId: track.id, artist: track.artist, title: track.title, durationMs: track.durationMs });
+const lyricParams=(track:Track)=>({trackId:track.id,artist:track.credit||track.artist,title:track.title,durationMs:track.durationMs,album:track.album});
+const lyricsOf=(track:Track)=>call("lyrics:get",lyricParams(track));
+
+/** Prepare the current track even when the words panel is closed. Let fast skips settle. */
+export function AutomaticLyrics(){
+  const track=useCurrentTrack();
+  const client=useQueryClient();
+  useEffect(()=>{
+    if(!track)return;
+    const timer=window.setTimeout(()=>{
+      void client.prefetchQuery({queryKey:key(track.id),queryFn:()=>lyricsOf(track),retry:false,
+        networkMode:"always",staleTime:q=>q.state.data===null?120000:Infinity});
+    },450);
+    return ()=>window.clearTimeout(timer);
+  },[track,client]);
+  return null;
+}
 
 /** The words of a track (cached for the session; the panel and the full screen player share them). */
 export function useLyrics(track: Track | null) {
@@ -163,6 +188,7 @@ function useSyncNext(go: boolean, model: string | undefined) {
 
 /** Synced words: the line being sung is lit and kept in view; a click on a line jumps there. */
 function SyncedLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
+  const options=useDesign(s=>s.design.lyrics);
   const position = usePosition((s) => s.position);
   const box = useRef<HTMLOListElement>(null);
   const userScroll = useRef(0);
@@ -174,8 +200,8 @@ function SyncedLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
   useEffect(() => {
     if (at < 0 || Date.now() - userScroll.current < 4000) return;
     const row = box.current?.children[at] as HTMLElement | undefined;
-    row?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [at]);
+    row?.scrollIntoView({ block: "center", behavior: options.animation==="off"||matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth" });
+  }, [at,options.animation]);
 
   return (
     <ol ref={box} onWheel={() => (userScroll.current = Date.now())} className="space-y-1 px-4 pb-24 pt-2">
@@ -186,7 +212,9 @@ function SyncedLines({ lines }: { lines: NonNullable<Lyrics["synced"]> }) {
             onClick={() => player.seek(l.t)}
             className={`w-full rounded-md px-2 py-1 text-left text-[1.05rem] leading-snug transition-colors hover:bg-[var(--row-hover)] ${i === at ? "font-semibold text-glow" : i < at ? "text-muted/70" : "text-text/85"}`}
           >
-            {l.text || "♪"}
+            {i===at&&flowing(options.animation)&&l.text.trim()?
+              <LetterLine line={l} next={lines[i+1]?.t??Math.max(l.t+5,l.words?.at(-1)?.end??0)} options={options}/>:
+              l.text || "♪"}
           </button>
         </li>
       ))}
@@ -453,23 +481,22 @@ function OwnWords({ track, onDone }: { track: Track; onDone: () => void }) {
 export function ManualSearch({ track, onDone }: { track: Track; onDone: () => void }) {
   const t = useT();
   const client = useQueryClient();
-  const [text, setText] = useState(`${track.artist} ${track.title}`.replace(/[([{].*?[)\]}]/g, " ").replace(/\s+/g, " ").trim());
-  const [hits, setHits] = useState<LyricsHit[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  const search = async (e?: FormEvent) => {
-    e?.preventDefault();
-    if (!text.trim()) return;
-    setBusy(true);
+  const initial=((track.credit||track.artist)+" "+track.title).trim();
+  const [text,setText]=useState(initial);
+  const [term,setTerm]=useState(initial);
+  const [provider,setProvider]=useState<Provider|"auto">("auto");
+  const {data:config}=useSources();
+  const [busy,setBusy]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const results=useQuery({queryKey:["lyric-choices",track.id,term,provider,config?.order,config?.off],
+    queryFn:()=>call("lyrics:search",term,lyricParams(track),provider),retry:false,staleTime:45000,gcTime:60000,enabled:!!config});
+  const hits=results.data;
+  const search=(e:FormEvent)=>{
+    e.preventDefault();
+    if(!text.trim())return;
     setFailed(false);
-    try {
-      setHits(await call("lyrics:search", text.trim()));
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
+    if(term===text.trim())void results.refetch();
+    else setTerm(text.trim());
   };
 
   const pick = async (h: LyricsHit) => {
@@ -492,34 +519,44 @@ export function ManualSearch({ track, onDone }: { track: Track; onDone: () => vo
 
   return (
     <div className="px-4 pb-6">
-      <form onSubmit={search} className="flex gap-2" data-keys-own>
+      <form onSubmit={search} className="flex flex-wrap gap-2" data-keys-own>
+        <select className="ly-select" aria-label={t.musicTools.by} value={provider} onChange={e=>setProvider(e.target.value as Provider|"auto")}>
+         <option value="auto">{t.musicTools.all}</option>
+         {config?.order.filter(p=>!config.off.includes(p)&&(config.approved||!["qq","deezer","netease","kugou"].includes(p))).map(p=><option value={p} key={p}>{p==="community"?t.musicTools.group:names[p]}</option>)}
+        </select>
         <label className="field sketch sketch-thin paper-fill flex min-w-0 flex-1 rounded-md">
           <input value={text} onChange={(e) => setText(e.target.value)} aria-label={t.lyricsSearch} placeholder={t.lyricsSearchHint} className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-sm text-text placeholder:text-muted/70" />
         </label>
-        <button type="submit" disabled={busy} className="rounded-md px-2 text-muted hover:text-text" aria-label={t.lyricsSearch}>
+        <button type="submit" disabled={busy||results.isFetching} className="rounded-md px-2 text-muted hover:text-text" title={t.musicTools.retry} aria-label={t.lyricsSearch}>
           <Icon name="search" size={18} />
         </button>
       </form>
-      {failed && <p className="mt-3 text-sm text-muted">{t.lyricsOffline}</p>}
+      <OwnWords track={track} onDone={onDone} />
+      {results.isFetching&&<p role="status" className="mt-3 text-sm text-muted">{t.musicTools.looking}</p>}
+      {(failed||results.isError) && <p className="mt-3 text-sm text-muted">{t.lyricsOffline}</p>}
       {hits?.length === 0 && <p className="mt-3 text-sm text-muted">{t.nothingFound}</p>}
       <ul className="mt-2 max-h-[34vh] overflow-y-auto">
         {hits?.map((h) => (
-          <li key={h.source + "-" + h.id}>
+          <li key={h.token||h.source + "-" + h.id} className="lyric-choice">
             <button type="button" disabled={busy} onClick={() => void pick(h)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-[var(--row-hover)] disabled:opacity-60">
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm text-text">{h.title}</span>
                 <span className="block truncate text-xs text-muted">
-                  {SOURCES[h.source].name} · {h.artist}
+                  {h.source==="community"?t.musicTools.group:names[h.source]} · {h.artist}
                   {h.album && ` · ${h.album}`}
                 </span>
+              {h.preview&&<span className="mt-2 block line-clamp-3 whitespace-pre-line text-xs opacity-80">{h.preview}</span>}
               </span>
-              {h.synced && <span className="rounded-sm border border-glow/50 px-1 font-type text-[0.6rem] text-glow">{t.lyricsSyncedBadge}</span>}
-              <span className="font-type text-xs tabular-nums text-muted">{duration(h.durationMs)}</span>
+              <span className="text-right text-xs text-muted">
+                <strong className="block text-glow">{h.match}%</strong>
+                {h.words?t.musicTools.words:h.synced?t.musicTools.line:t.musicTools.plain}
+                <span className="block tabular-nums">{h.durationMs?duration(h.durationMs):"—"}</span>
+              </span>
             </button>
           </li>
         ))}
       </ul>
-      <OwnWords track={track} onDone={onDone} />
+
     </div>
   );
 }

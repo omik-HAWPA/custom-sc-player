@@ -1,3 +1,5 @@
+import { songClick } from "@/lib/songClick";
+import {Dislike} from "@/components/player/Taste";
 import { Fragment, useState, type KeyboardEvent } from "react";
 import type { Playlist, QueueSource, Track } from "@shared/types";
 import { artwork } from "@shared/types";
@@ -74,7 +76,7 @@ function Item({ track, index, alt, dragging, over, drag }: { track: Track; index
         drag.drop();
       }}
       onDragEnd={drag.end}
-      onDoubleClick={() => player.jumpTo(index)}
+      onClick={songClick(()=>player.jumpTo(index))}
       onKeyDown={onKey}
       className={`s-qi group relative cursor-default ${dragging ? "opacity-40" : ""}`}
     >
@@ -87,15 +89,16 @@ function Item({ track, index, alt, dragging, over, drag }: { track: Track; index
         </span>
         <span className="s block">{track.artist}</span>
       </span>
-      <span className="d group-hover:hidden">{duration(track.durationMs)}</span>
-      <button type="button" aria-label={`${t.remove}: ${track.title}`} title={t.remove} onClick={() => player.removeAt(index)} className="ml-auto hidden h-6 w-6 place-items-center rounded-md text-[var(--s-dim)] hover:text-text group-focus-within:grid group-hover:grid">
+      <Dislike track={track}/>
+      <span className="d">{duration(track.durationMs)}</span>
+      <button type="button" aria-label={`${t.remove}: ${track.title}`} title={t.remove} onClick={() => player.removeAt(index)} className="grid shrink-0 opacity-0 h-6 w-6 place-items-center rounded-md text-[var(--s-dim)] hover:text-text group-focus-within:opacity-100 group-hover:opacity-100">
         <Icon name="close" size={12} />
       </button>
     </li>
   );
 }
 
-/** What is playing and what comes next; drag to reorder (or Alt+↑/↓), Delete removes, double-click plays. */
+/** What is playing and what comes next; drag to reorder (or Alt+↑/↓), Delete removes, click mode follows Playback settings. */
 export function QueueList() {
   const t = useT();
   const queue = usePlayer((s) => s.queue);
@@ -172,7 +175,7 @@ function History() {
     <ol>
       {history.slice(0, 100).map((track, i) => (
         <li key={`${track.id}-${i}`}>
-          <button type="button" onDoubleClick={() => player.playFrom(history, i, { kind: "static" })} onKeyDown={(e) => e.key === "Enter" && player.playFrom(history, i, { kind: "static" })} className="s-qi">
+          <button type="button" onClick={songClick(()=>player.playFrom(history,i,{kind:"static"},true))} className="s-qi">
             <Cover url={track.artworkUrl} size={28} />
             <span className="min-w-0 flex-1">
               <span className="t block">{track.title}</span>

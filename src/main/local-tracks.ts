@@ -23,6 +23,7 @@ const AUDIO: Record<string, string> = { ".mp3": "audio/mpeg", ".m4a": "audio/mp4
 const MAX_FILES = 5000;
 
 interface LocalFile {
+  audio?: Pick<Track,"bpm"|"genre"|"key"|"isrc"|"album">;
   id: number;
   path: string;
   title: string;
@@ -40,6 +41,7 @@ const byId = (id: number) => store().get().files.find((f) => f.id === id) ?? nul
 
 function toTrack(f: LocalFile): Track {
   return {
+    ...f.audio,
     id: f.id,
     title: f.title,
     artist: f.artist,
@@ -71,11 +73,14 @@ async function addPaths(paths: string[]): Promise<number> {
     let artist = "";
     let durationMs = 0;
     let cover = false;
+    let audio:LocalFile["audio"];
     try {
       const meta = await parseFile(path, { duration: true });
       title = meta.common.title?.trim() || name;
       artist = meta.common.artist?.trim() || meta.common.albumartist?.trim() || "";
       durationMs = Math.round((meta.format.duration ?? 0) * 1000);
+      const {bpm, genre, key, isrc, album}=meta.common;
+      audio={bpm,genre:genre?.[0],key,isrc:isrc?.[0],album};
       const pic = meta.common.picture?.[0];
       if (pic && pic.data.length < 8 * 1024 * 1024) {
         mkdirSync(covers(), { recursive: true });
@@ -87,7 +92,7 @@ async function addPaths(paths: string[]): Promise<number> {
     }
     // "Artist - Title" file names, when the tags say nothing
     if (!artist && / - /.test(title)) [artist, title] = [title.slice(0, title.indexOf(" - ")).trim(), title.slice(title.indexOf(" - ") + 3).trim()];
-    added.push({ id, path, title: title.slice(0, 300), artist: (artist || "Unknown artist").slice(0, 200), durationMs, cover, added: Date.now() });
+    added.push({ id, audio, path, title: title.slice(0, 300), artist: (artist || "Unknown artist").slice(0, 200), durationMs, cover, added: Date.now() });
     have.add(path.toLowerCase());
   }
   if (added.length) store().patch({ next, files: [...s.files, ...added] });

@@ -3,18 +3,17 @@ export type Catalog = (typeof catalogs)[number];
 export type ExternalCatalog = Exclude<Catalog, "all" | "soundcloud">;
 export const catalogNames = { soundcloud: "SoundCloud", youtube: "YouTube Music", spotify: "Spotify", apple: "Apple Music" };
 export type CatalogTrack = { title: string; artist: string; url: string; durationMs: number | null };
-export type CatalogResult = { state: "ok" | "website" | "limited" | "unavailable"; items: CatalogTrack[] };
+export type CatalogResult = { state: "ok" | "limited" | "unavailable"; items: CatalogTrack[] };
 export const isCatalog = (value: unknown): value is Catalog => catalogs.some((id) => id === value);
 
 export function selectedCatalogs(mode: Catalog) {
   return catalogs.filter((id): id is Exclude<Catalog, "all"> => id !== "all" && (mode === "all" || mode === id));
 }
 
-export function searchUrl(id: ExternalCatalog, text: string) {
-  const q = new URLSearchParams({ q: text }).toString().slice(2).replace(/\+/g, "%20");
-  if (id === "spotify") return "https://open.spotify.com/search/" + q + "/tracks";
-  if (id === "apple") return "https://music.apple.com/us/search?term=" + q;
-  return "https://music.youtube.com/search?q=" + q;
+/** Distinguish an unavailable catalog from a valid, empty one. */
+export function catalogFallback(mode: Catalog, term: string, result?: CatalogResult, error = false) {
+  return mode !== "all" && mode !== "soundcloud" && !!catalogQuery(term) &&
+    (result ? result.state !== "ok" && !result.items.length : error);
 }
 
 // Do not send pasted links (including private SoundCloud sharing links) to other services.
@@ -63,4 +62,39 @@ export function catalogEmbed(value: string) {
   } catch {
     return null;
   }
+}
+
+/** Use a fixed metadata lookup for a pasted track, never a request to an arbitrary URL. */
+export function catalogItem(track: CatalogTrack) {
+  const {title,artist,durationMs,url}=track;
+  if(title && artist) return {title,artist,durationMs};
+  const item=linkItem(url);
+  if(item) return item;
+  const embed=catalogEmbed(url);
+  if(embed?.id==="apple"){
+    const u=new URL(embed.url);
+    const id=u.searchParams.get("i")??u.pathname.split("/").filter(Boolean).at(-1);
+    return {title:"",artist:"",durationMs:null,ref:"apple:"+u.pathname.slice(1,3)+id};
+  }
+  return title ? {title,artist,durationMs} : null;
+}
+
+type Recording = { title: string; artist: string; durationMs: number; playability: string };
+const words = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** Order playable versions by catalog position, without fetching a stream or resolving
+ * each result individually. Preserve other versions and the original queue objects. */
+export function catalogOrder<T extends Recording>(page: T[], hits: CatalogTrack[] | undefined): T[] {
+  if (!hits?.length || !page.length) return page;
+  const versions = page.map(track => ({ track, title: words(track.title), artist: words(track.artist) }));
+  const top = new Set<T>();
+  for (const hit of hits) {
+    const title = words(hit.title), artist = words(hit.artist);
+    if (!title || !artist) continue;
+    const match = versions.find(v => v.track.playability === "ok" &&
+      (hit.durationMs == null || Math.abs(v.track.durationMs - hit.durationMs) <= 3000) &&
+      ((v.title === title && v.artist === artist) || v.title === artist + " " + title));
+    if (match) top.add(match.track);
+  }
+  return top.size ? [...top, ...page.filter(t => !top.has(t))] : page;
 }

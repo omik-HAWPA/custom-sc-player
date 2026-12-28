@@ -1,4 +1,7 @@
+import {tr as translate} from "@/i18n";
 import { create } from "zustand";
+import { blocked, saveTaste, skipped, useTaste } from "./taste";
+import { arrange, observe } from "./smart";
 import type { PlayerSnapshot, RepeatMode } from "@shared/ipc";
 import type { ErrorCode, Page, QueueSource, Track } from "@shared/types";
 import * as engine from "@/audio/engine";
@@ -82,7 +85,13 @@ const pendingSubs = new Map<number, Promise<Track | null>>();
 /** Finds (once) the other upload for a protected track; null when there is none. */
 function resolveSub(t: Track): Promise<Track | null> {
   const known = useSubs.getState().byTrack[t.id];
-  if (known?.state === "found") return Promise.resolve(known.candidates[known.pick] ?? null);
+  if (known?.state === "found") {
+    const pick=known.candidates[known.pick];
+    if(pick && !blocked(pick))return Promise.resolve(pick);
+    const candidates=known.candidates.filter(c=>!blocked(c));
+    setSub(t.id,{...known,candidates,pick:0,state:candidates.length?"found":"none"});
+    return Promise.resolve(candidates[0]??null);
+  }
   if (known?.state === "none" && !known.failed) return Promise.resolve(null);
   const pending = pendingSubs.get(t.id);
   if (pending) return pending;
@@ -90,7 +99,7 @@ function resolveSub(t: Track): Promise<Track | null> {
   const timeout = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), 25_000));
   const run = Promise.race([call("data:alternatives", t.id), timeout])
     .then((list) => {
-      const ok = list.filter((c) => !isHidden(c));
+      const ok = list.filter((c) => !isHidden(c) && !blocked(c));
       setSub(t.id, ok.length ? { state: "found", candidates: ok, pick: 0 } : { state: "none", candidates: [], pick: 0 });
       return ok[0] ?? null;
     })
@@ -114,7 +123,7 @@ export const usePlayer = create<PlayerStore>(() => ({
   queue: [],
   index: -1,
   source: { kind: "static" },
-  shuffle: false,
+  shuffle: useTaste.getState().mode !== "off",
   original: null,
   pending: [],
   autoFrom: -1,
@@ -149,6 +158,52 @@ function shuffled<T>(list: T[]): T[] {
 
 /** Tracks added by hand ("play next", "add to queue"): they stay put when the queue is rebuilt. */
 const manual = new WeakSet<Track>();
+const allowed = (t: Track | undefined) => !!t && playable(t) && !blocked(t);
+const emptyNotice = () => useUi.getState().showToast(translate.musicTools.empty);
+
+function plan(){
+ const state=get();
+ if(remote||!state.shuffle||useTaste.getState().mode!=="smart")return;
+ const {index,queue}=state;
+ const boundary=state.autoFrom>index+1?state.autoFrom:queue.length;
+ const next=queue.slice(index+1,boundary);
+ const pinned=next.filter(t=>manual.has(t)&&!blocked(t));
+ const pool=next.filter(t=>!manual.has(t)&&!blocked(t));
+ if(pool.length<2)return;
+ const recent=[...queue.slice(Math.max(0,index-7),index+1),...pinned];
+ arrange(pool,recent,ordered=>{
+   if(get().queue!==queue||get().index!==index||remote||useTaste.getState().mode!=="smart")return;
+   set({queue:[...queue.slice(0,index+1),...pinned,...ordered,...queue.slice(boundary)]});
+ });
+}
+function prune(){
+ if(remote){
+   if(blockedCurrent()&&useTaste.getState().flags.skip){starts++;engine.pause()}
+   return;
+ }
+ const s=get(),track=currentTrack();
+ const before=s.queue.slice(0,s.index+1),future=s.queue.slice(s.index+1);
+ const good=future.filter(t=>!blocked(t));
+ const autoFrom=s.autoFrom<0?-1:s.queue.slice(0,s.autoFrom).filter((t,i)=>i<=s.index||!blocked(t)).length;
+ // Pending IDs are filtered by full identity in append. Keep in-flight batches aligned.
+ const pending=s.pending;
+ set({queue:[...before,...good],pending,autoFrom});
+ if(track&&blocked(track)&&useTaste.getState().flags.skip){
+   window.clearTimeout(skipTimer);
+   starts++;engine.pause();
+   if(good.some(allowed)||pending.length||(s.source.kind!=="static"&&s.source.cursor)){
+     void advance(true);
+   }else if(s.repeat==="all"&&before.some(allowed))void advance(true);
+   else endBlocked();
+ }
+ plan();
+}
+function endBlocked(){
+ starts++;window.clearTimeout(skipTimer);engine.stop();resetListen();
+ set({queue:[],pending:[],index:-1,autoFrom:-1,status:"idle",duration:0,error:null,source:{kind:"static"},original:null});
+ usePosition.setState({position:0});emptyNotice();
+}
+
 
 function remember(track: Track) {
   const { history, save } = useSettings.getState();
@@ -238,6 +293,7 @@ function start(index: number, opts: { autoplay?: boolean; startAt?: number; resu
   set({ index, error: null, duration: track.durationMs / 1000 });
   usePosition.setState({ position: opts.startAt ?? 0 });
   if (autoplay) remember(track);
+  plan();
   void topUp();
   if (!needsSub(track)) {
     void engine.load(track, { autoplay, startAt: opts.startAt });
@@ -248,7 +304,7 @@ function start(index: number, opts: { autoplay?: boolean; startAt?: number; resu
   set({ status: "loading" });
   void resolveSub(track).then((alt) => {
     if (gen !== starts) return;
-    if (alt) {
+    if (alt && !blocked(alt)) {
       set({ duration: alt.durationMs / 1000 });
       void engine.load(track, { autoplay, startAt: opts.startAt, streamId: alt.id });
     } else if (track.playability === "preview") {
@@ -279,6 +335,7 @@ async function sourceIds(source: QueueSource): Promise<number[]> {
   const hit = idCache.get(key);
   if (hit && Date.now() - hit.at < ID_TTL) return hit.ids;
   const ids = await call("data:sourceIds", source);
+  if(!Array.isArray(ids))return [];
   idCache.set(key, { at: Date.now(), ids });
   return ids;
 }
@@ -304,16 +361,22 @@ async function shuffleWholeList() {
     return; // keep the shuffle of the loaded tracks
   }
   const now = get();
-  if (gen !== rebuild || !now.shuffle || !ids.length) return;
+  if (gen !== rebuild || !now.shuffle || !ids?.length) return;
   const played = new Set(now.queue.slice(0, now.index + 1).map((t) => t.id));
   const keep = now.queue.slice(now.index + 1).filter((t) => manual.has(t));
+  for (const t of keep) played.add(t.id);
+  if(useTaste.getState().mode==="smart"){
+    for(const t of now.queue)played.add(t.id);
+    set({pending:shuffled(ids.filter(id=>!played.has(id))),source:{...now.source,cursor:null} as QueueSource});
+    plan(); await topUp(true);return;
+  }
   set({ queue: [...now.queue.slice(0, now.index + 1), ...keep], pending: shuffled(ids.filter((id) => !played.has(id))), autoFrom: -1 });
   await topUp(true);
 }
 
 // ---- keeping the queue filled -------------------------------------------------------------------------------------
 
-let toppingUp = false;
+let filling:{gen:number;task:Promise<void>}|null=null;
 
 async function fetchPage(source: QueueSource): Promise<Page<Track> | null> {
   switch (source.kind) {
@@ -334,8 +397,8 @@ async function fetchPage(source: QueueSource): Promise<Page<Track> | null> {
 }
 
 const append = (tracks: Track[]) => {
-  const fresh = tracks.filter(playable);
-  if (fresh.length) set({ queue: [...get().queue, ...fresh] });
+  const fresh = tracks.filter(allowed);
+  if (fresh.length) {set({ queue: [...get().queue, ...fresh] });plan()}
   return fresh.length;
 };
 
@@ -344,11 +407,17 @@ const append = (tracks: Track[]) => {
  * order); else the list is really over — repeat "all" starts it again (a fresh shuffle when shuffled), and with
  * repeat off the autopilot continues with similar tracks. The autopilot never steps in while any of the list is left.
  */
-async function topUp(force = false) {
-  if (toppingUp || remote) return;
-  if (!force && get().queue.length - get().index > AHEAD) return;
-  toppingUp = true;
-  const gen = rebuild;
+function topUp(force=false):Promise<void>{
+  if (remote || (!force && get().queue.length-get().index>AHEAD))return Promise.resolve();
+  if (filling?.gen===rebuild)return filling.task;
+  const gen=rebuild;
+  const task=Promise.resolve().then(()=>fill(gen)).finally(()=>{if(filling?.task===task)filling=null});
+  filling={gen,task};
+  return task;
+}
+
+async function fill(gen:number) {
+  if(gen!==rebuild||remote)return;
   try {
     for (let guard = 0; guard < 6 && get().queue.length - get().index <= AHEAD; guard++) {
       const s = get();
@@ -380,7 +449,7 @@ async function topUp(force = false) {
         }
         break; // in order: advance() wraps around to the first track
       }
-      if (!useSettings.getState().prefs.autopilot) break;
+      if (!useSettings.getState().prefs.autopilot || (s.source.kind==="playlist" && useTaste.getState().mode==="smart")) break;
       const last = s.queue[s.queue.length - 1];
       if (!last) break;
       const related = await call("data:related", last.id);
@@ -392,16 +461,14 @@ async function topUp(force = false) {
     }
   } catch {
     /* can't grow right now: the queue just ends here */
-  } finally {
-    toppingUp = false;
   }
 }
 
 /** Next playable index after `from` (wrapping when allowed), or -1. */
 function nextIndex(from: number, wrap: boolean) {
   const { queue } = get();
-  for (let i = from + 1; i < queue.length; i++) if (playable(queue[i])) return i;
-  if (wrap) for (let i = 0; i <= from && i < queue.length; i++) if (playable(queue[i])) return i;
+  for (let i = from + 1; i < queue.length; i++) if (allowed(queue[i])) return i;
+  if (wrap) for (let i = 0; i <= from && i < queue.length; i++) if (allowed(queue[i])) return i;
   return -1;
 }
 
@@ -448,7 +515,7 @@ engine.bindEngine({
       set({ status: "paused" });
       return;
     }
-    if (get().repeat === "one") {
+    if (get().repeat === "one" && !blockedCurrent()) {
       engine.seek(0);
       engine.play();
       return;
@@ -462,7 +529,7 @@ engine.bindEngine({
     if (!t) return null;
     if (!needsSub(t)) return { track: t, streamId: t.id };
     const alt = substituteFor(t);
-    if (alt) return { track: t, streamId: alt.id };
+    if (alt && !blocked(alt)) return { track: t, streamId: alt.id };
     // not found yet: no crossfade into it (the normal change will search and wait)
     return t.playability === "preview" && useSubs.getState().byTrack[t.id]?.state === "none" ? { track: t, streamId: t.id } : null;
   },
@@ -472,7 +539,7 @@ engine.bindEngine({
     track.playability = "preview";
     if (!needsSub(track)) return;
     void resolveSub(track).then((alt) => {
-      if (!alt || currentTrack() !== track || engine.activeStreamId() !== track.id) return;
+      if (!alt || blocked(alt) || currentTrack() !== track || engine.activeStreamId() !== track.id) return;
       set({ duration: alt.durationMs / 1000 });
       void engine.load(track, { autoplay: get().status !== "paused", streamId: alt.id });
     });
@@ -491,6 +558,7 @@ engine.bindEngine({
     set({ index: at, error: null, duration: (alt ?? track).durationMs / 1000 });
     usePosition.setState({ position: 0 });
     remember(track);
+    plan();
     void topUp();
     prefetchNextSub();
   },
@@ -509,11 +577,15 @@ subscribeActivity(() => {
   if (getActivity() !== "hidden") usePosition.setState({ position: engine.currentTime() });
 });
 
+function blockedCurrent(){const t=currentTrack();return !!t&&!!blocked(t)}
 async function advance(auto: boolean) {
-  await topUp(true);
+  const gen=starts;
+  if (nextIndex(get().index,false)<0) await topUp(true);
+  if(gen!==starts || remote)return;
   const { index, repeat } = get();
   const next = nextIndex(index, repeat === "all" || !auto);
   if (next >= 0) start(next);
+  else if(blockedCurrent()) endBlocked();
   else {
     engine.pause();
     engine.seek(0);
@@ -525,18 +597,24 @@ async function advance(auto: boolean) {
 
 export const player = {
   /** Play `tracks` from `index`; `source` lets the queue keep loading (or shuffle) the whole list it came from. */
-  playFrom(tracks: Track[], index: number, source: QueueSource) {
+  playFrom(tracks: Track[], index: number, source: QueueSource, explicit=false) {
+    if(!remote && tracks[index] && !explicit && source.kind!=="search" && blocked(tracks[index]!)){
+      index=tracks.findIndex((t,i)=>i>=index&&allowed(t));
+      if(index<0){emptyNotice();return}
+    }
     const target = tracks[index];
     if (!target) return;
     if (remote) return remote.playFrom(tracks, index, source);
     rebuild++;
     if (get().shuffle) {
-      const rest = shuffled(tracks.filter((t, i) => i !== index && playable(t)));
+      const rest = shuffled(tracks.filter((t, i) => i !== index && allowed(t)));
       set({ queue: [target, ...rest], original: [...tracks], pending: [], source, autoFrom: -1 });
       start(0);
       void shuffleWholeList();
     } else {
-      set({ queue: [...tracks], original: null, pending: [], source, autoFrom: -1 });
+      const available=tracks.filter((t,i)=>i===index||!blocked(t));
+      index=available.indexOf(target);
+      set({ queue: available, original: null, pending: [], source, autoFrom: -1 });
       start(index);
     }
   },
@@ -545,28 +623,30 @@ export const player = {
     // in a room: the whole list in a random order
     if (remote) return remote.playFrom(tracks, 0, source, true);
     const gen = ++rebuild;
+    if(useTaste.getState().mode==="off")saveTaste({mode:"random"});
     set({ shuffle: true });
-    let first = shuffled(tracks.filter(playable))[0];
+    let first = shuffled(tracks.filter(allowed))[0];
     try {
       // a whole-list pick when the ids come quickly (a playlist always does; huge likes may take longer)
       const ids = await Promise.race([sourceIds(source), new Promise<null>((r) => setTimeout(() => r(null), 1500))]);
       if (gen !== rebuild) return;
       if (ids?.length) {
         const picks = await call("data:tracks", shuffled(ids).slice(0, 5));
-        const pick = picks.find(playable);
+        const pick = picks.find(allowed);
         if (pick) first = pick;
       }
     } catch {
       /* fall back to a loaded track */
     }
-    if (!first || gen !== rebuild) return;
+    if(gen!==rebuild)return;
+    if(!first){emptyNotice();return}
     const chosen = first;
     const index = tracks.findIndex((t) => t.id === chosen.id);
     player.playFrom(index >= 0 ? tracks : [chosen, ...tracks], index >= 0 ? index : 0, source);
   },
   jumpTo(index: number) {
     if (remote) return;
-    if (playable(get().queue[index])) start(index);
+    if (allowed(get().queue[index])) start(index);
   },
   toggle() {
     if (remote) return remote.toggle();
@@ -578,7 +658,12 @@ export const player = {
   },
   play: () => (remote ? remote.play() : resumeLocal()),
   pause: () => (remote ? remote.pause() : engine.pause()),
-  next: () => (remote ? remote.next() : void advance(false)),
+  next: () => {
+    if(remote)return remote.next();
+    const t=currentTrack();
+    if(t&&engine.currentTime()<Math.min(35,get().duration*.5))skipped(t.id);
+    void advance(false);
+  },
   /** Back to the start if more than 3 s in, otherwise the previous playable track. */
   prev() {
     if (remote) return remote.prev();
@@ -587,7 +672,7 @@ export const player = {
       engine.seek(0);
       return;
     }
-    for (let i = index - 1; i >= 0; i--) if (playable(queue[i])) return start(i);
+    for (let i = index - 1; i >= 0; i--) if (allowed(queue[i])) return start(i);
     engine.seek(0);
   },
   seek(seconds: number) {
@@ -614,19 +699,22 @@ export const player = {
    * the rest of the queue becomes a uniform shuffle of all of it. Off: back to list order, right after the track
    * that is playing.
    */
-  toggleShuffle() {
+  toggleShuffle(want?: "off"|"random"|"smart") {
     // the room's order is the host's
     if (remote) return;
     const s = get();
+    const mode=want??(!s.shuffle?"random":useTaste.getState().mode==="random"?"smart":"off");
+    saveTaste({mode});
     const current = s.queue[s.index];
     const played = s.queue.slice(0, s.index + 1);
-    const upcoming = s.queue.slice(s.index + 1);
+    const upcoming = s.queue.slice(s.index + 1).filter((t,i)=>mode!=="smart"||s.source.kind!=="playlist"||
+      s.autoFrom<0||i+s.index+1<s.autoFrom||manual.has(t));
     const keep = upcoming.filter((t) => manual.has(t));
     rebuild++;
-    if (!s.shuffle) {
-      const rest = shuffled(upcoming.filter((t) => !manual.has(t)));
+    if(mode!=="off") {
+      const rest = shuffled(upcoming.filter((t) => !manual.has(t) && !blocked(t)));
       set({ shuffle: true, original: s.original ?? s.queue.filter((t) => !manual.has(t)), queue: [...played, ...keep, ...rest], pending: shuffled(s.pending), autoFrom: -1 });
-      void shuffleWholeList();
+      plan();void shuffleWholeList();
       return;
     }
     const ids = cachedSourceIds(s.source);
@@ -637,7 +725,7 @@ export const player = {
     } else {
       const list = s.original ?? [];
       const pos = current ? list.findIndex((t) => t.id === current.id) : -1;
-      set({ shuffle: false, original: null, queue: [...played, ...keep, ...(pos >= 0 ? list.slice(pos + 1) : [])], pending: [], autoFrom: -1 });
+      set({ shuffle: false, original: null, queue: [...played, ...keep, ...(pos >= 0 ? list.slice(pos + 1).filter(t=>!blocked(t)) : [])], pending: [], autoFrom: -1 });
     }
     void topUp(true);
   },
@@ -647,6 +735,7 @@ export const player = {
     set({ repeat: order[(order.indexOf(get().repeat) + 1) % order.length] });
   },
   playNext(track: Track) {
+    if(blocked(track))return emptyNotice();
     if (remote) return remote.playNext(track);
     const { queue, index, autoFrom } = get();
     if (index < 0) return player.playFrom([track], 0, { kind: "static" });
@@ -660,6 +749,7 @@ export const player = {
     set({ queue: q, autoFrom: autoFrom >= at ? autoFrom + 1 : autoFrom });
   },
   addToQueue(track: Track) {
+    if(blocked(track))return emptyNotice();
     if (remote) return remote.addToQueue(track);
     const { queue, index, autoFrom } = get();
     if (index < 0) return player.playFrom([track], 0, { kind: "static" });
@@ -764,9 +854,14 @@ export const roomPlayer = {
   load(track: Track, at: number, playing: boolean) {
     rebuild++;
     set({ queue: [track], index: -1, original: null, pending: [], source: { kind: "static" }, autoFrom: -1 });
+    if(blocked(track)){
+      starts++;engine.stop();resetListen();
+      set({index:0,status:"paused",duration:track.durationMs/1000,error:null});
+      return;
+    }
     start(0, { autoplay: playing, startAt: at });
   },
-  play: () => engine.play(),
+  play: () => {if(!blockedCurrent())engine.play()},
   pause: () => engine.pause(),
   seek(seconds: number) {
     engine.seek(seconds);
@@ -811,6 +906,15 @@ export function initVolume() {
   set({ volume: Math.max(0, Math.min(1, volume)), muted });
   engine.setVolume(get().volume, get().muted);
 }
+
+useTaste.subscribe((s,p)=>{
+ if(s.list!==p.list && s.list.some(b=>!p.list.includes(b)))prune();
+ if(s.w!==p.w||s.audio!==p.audio||s.skips!==p.skips)plan();
+ if(s.w.analysis!==p.w.analysis)observe(currentTrack()??undefined,get().status==="playing");
+});
+usePlayer.subscribe((s,p)=>{
+ if(s.status!==p.status||s.queue[s.index]!==p.queue[p.index])observe(s.queue[s.index],s.status==="playing");
+});
 
 // dev only: inspect the queue from DevTools (window.__player.getState()) and drive it (window.__actions.playFrom(…))
 if (import.meta.env.DEV) Object.assign(window, { __player: usePlayer, __actions: player });

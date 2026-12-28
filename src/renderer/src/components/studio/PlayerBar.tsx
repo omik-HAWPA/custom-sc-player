@@ -1,3 +1,4 @@
+import {Dislike,Mix} from "@/components/player/Taste";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { isLocalTrack, artwork, type Track } from "@shared/types";
 import { errorText, useT } from "@/i18n";
@@ -27,7 +28,7 @@ function Like({ track }: { track: Track }) {
   const canLike = useCanLike();
   // files from this computer: only with likes kept here
   const local = useSettings((s) => s.prefs.localLikes);
-  const liked = useLiked(track.id);
+  const liked = useLiked(track);
   if (!canLike || (isLocalTrack(track.id) && !local)) return null;
   return (
     <button type="button" onClick={() => void toggleLike(track)} aria-pressed={liked} aria-label={liked ? t.unlike : t.like} title={liked ? t.unlike : t.like} className={`grid h-8 w-8 shrink-0 place-items-center rounded-md ${liked ? "text-[var(--accent)]" : "text-muted hover:text-text"}`}>
@@ -132,7 +133,6 @@ export default function StudioPlayerBar() {
   const status = usePlayer((s) => s.status);
   const hasTrack = usePlayer((s) => s.index >= 0);
   const repeat = usePlayer((s) => s.repeat);
-  const shuffle = usePlayer((s) => s.shuffle);
   const error = usePlayer((s) => (s.status === "error" ? s.error : null));
   const total = usePlayer((s) => s.duration);
   const sideQueue = useUi((s) => s.sideQueue);
@@ -173,7 +173,7 @@ export default function StudioPlayerBar() {
         </div>
         {track && (
           <div className="ml-auto flex shrink-0 items-center">
-            <Like track={track} />
+            <Like track={track} /><Dislike track={track} />
             <AddTo track={track} />
           </div>
         )}
@@ -182,7 +182,7 @@ export default function StudioPlayerBar() {
       <div className="flex min-w-0 flex-col items-center gap-1">
         <div className="flex items-center gap-[18px]">
           {/* in a listening room: no shuffle or repeat (the host's queue), tracks changed by the host only */}
-          <Btn icon="shuffle" label={t.shuffle} on={shuffle && !inRoom} onClick={player.toggleShuffle} size={15} disabled={inRoom} />
+          <Mix disabled={inRoom} />
           <Btn icon="prev" label={t.previous} onClick={player.prev} disabled={roomMember} />
           <button type="button" onClick={player.toggle} disabled={!hasTrack} aria-label={active ? t.pause : t.play} title={active ? t.pause : t.play} className="s-pp h-[34px] w-[34px]">
             <Icon name={active ? "pause" : "play"} size={15} />

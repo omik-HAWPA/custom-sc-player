@@ -1,3 +1,4 @@
+import { songClick } from "@/lib/songClick";
 import { useQuery } from "@tanstack/react-query";
 import { monthDate, periodStart, periods, spans, type PlayCount } from "@shared/listening";
 import { artwork, type Track } from "@shared/types";
@@ -60,7 +61,7 @@ function Chart({ rows, total, unique }: { rows: PlayCount[]; total: number; uniq
             <li key={track.id}>
               <button type="button" aria-current={selected || undefined} aria-disabled={!canPlay(track) || undefined}
                 aria-label={`${i + 1}. ${track.title} · ${track.artist} · ${t.topCount(plays)} · ${action}`}
-                onClick={() => selected ? player.toggle() : play(i)}
+                onClick={songClick(()=>selected?player.toggle():play(i))}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   openMenu(event.clientX, event.clientY, track);

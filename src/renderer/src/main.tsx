@@ -34,6 +34,8 @@ import { useNav } from "@/state/nav";
 import { useUi } from "@/state/ui";
 import { useSocial } from "@/state/social";
 import { useSettings } from "@/state/settings";
+import {useDesign, snapshot} from '@/design/store';
+import {staging} from "@/lib/stage";
 import App from "./App";
 
 async function boot() {
@@ -45,6 +47,7 @@ async function boot() {
   initRoom();
   try {
     useSettings.getState().hydrate(await call("store:get"));
+    if(!useDesign.getState().legacy)useDesign.setState({legacy:snapshot("Original Legacy")});
   } catch {
     /* defaults */
   }
@@ -76,4 +79,6 @@ async function boot() {
   initAnimationClock(subscribeActivity);
 }
 
-void boot();
+if(staging) {
+  import("./design/Stage").then(({mountPreview})=>mountPreview());
+} else void boot();

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { catalogEmbed, catalogNames, catalogQuery, linkItem, selectedCatalogs } from "@shared/catalog";
+import { catalogEmbed, catalogNames, catalogOrder, catalogFallback, catalogQuery, linkItem, selectedCatalogs } from "@shared/catalog";
 import CatalogResults, { LinkResult } from "./CatalogResults";
 import type { QueueSource } from "@shared/types";
 import { useSearchTracks } from "@/api/queries";
@@ -29,11 +29,9 @@ export default function Search() {
   const language = useSettings((s) => langOf(s.prefs.language));
   const sources = selectedCatalogs(catalog);
   const external = sources.filter((id) => id !== "soundcloud");
-  const soundcloud = sources.includes("soundcloud");
   const ready = query === text.trim() && !looksLikeLink(text);
   const term = ready ? catalogQuery(query) : "";
   const pasted = useMemo(() => linkItem(text), [text]);
-  const q = useSearchTracks(soundcloud && ready && term ? query : "");
   const results = useQueries({
     queries: external.map((id) => ({
       queryKey: ["catalog", id, term, language],
@@ -45,7 +43,24 @@ export default function Search() {
       refetchOnWindowFocus: false,
     })),
   });
-  const tracks = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
+  const first = results[0];
+  const fallback = catalogFallback(catalog, term, first?.data, first?.isError);
+  // Search for playable tracks in parallel, even when the external service is slow.
+  const q = useSearchTracks(term ? query : "");
+  const dedicated = catalog !== "soundcloud" && catalog !== "all";
+  const [detailKey, setDetailKey] = useState("");
+  const key = catalog + "|" + term;
+  const hits = dedicated ? first?.data?.items : undefined;
+  const available = external.flatMap((id, i) => {
+    const result = results[i]!;
+    if (result.isPending || result.data?.state === "ok" || result.data?.items.length) return [{ id, result }];
+    return [];
+  });
+  const tracks = useMemo(() => q.data?.pages.flatMap((p, index) =>
+    index === 0 ? catalogOrder(p.items, hits) : p.items) ?? [], [q.data, hits]);
+  const noNative = !q.isPending && !tracks.length;
+  const showOriginals = dedicated && !!hits?.length && (detailKey === key || noNative);
+  const soundcloud = !showOriginals;
   const cursor = q.data?.pages[q.data.pages.length - 1]?.next ?? null;
   const source = useMemo<QueueSource>(() => ({ kind: "search", query, cursor }), [query, cursor]);
 
@@ -147,21 +162,42 @@ export default function Search() {
       ) : !ready ? <Loading /> : (
         <>
           {!term && <p className="text-muted">{t.catalogTextOnly}</p>}
-          {!!term && external.length > 0 && (
+          {!!term && dedicated && !fallback && (
+            <div className="catalog-fallback" data-catalog={showOriginals ? catalog : "soundcloud"}>
+              <div className="catalog-heading">
+                <h2><i />{showOriginals ? catalogNames[catalog] : t.catalogVersions}</h2>
+              </div>
+              {!!hits?.length && !noNative && (
+                <button className="catalog-action" type="button" onClick={() => setDetailKey(showOriginals ? "" : key)}>
+                  {showOriginals ? t.catalogVersions : t.catalogOriginals(catalogNames[catalog])}
+                </button>
+              )}
+            </div>
+          )}
+          {!!term && (catalog === "all" || showOriginals) && available.length > 0 && (
             <>
               {catalog === "all" && <p className="catalog-hint">{t.catalogEnter}</p>}
               <div className={catalog === "all" ? "catalog-grid" : "catalog-single"}>
-                {external.map((id, i) => <CatalogResults key={id + term} id={id} query={results[i]!} text={term} compact={catalog === "all"} />)}
+                {available.map(({ id, result }) => <CatalogResults key={id + term} id={id} query={result} compact={catalog === "all"} />)}
               </div>
             </>
           )}
           {soundcloud && !!term && (
             <>
+              {fallback && first && catalog !== "all" && (
+                <div className="catalog-fallback" data-catalog="soundcloud">
+                  <div className="catalog-heading"><h2><i />SoundCloud</h2></div>
+                  <span role="status">{t.catalogFallback(catalogNames[catalog])}</span>
+                  <button type="button" className="catalog-action" onClick={() => void first.refetch()} disabled={first.isFetching}>
+                    {first.isFetching ? t.loadingMore : t.retry}
+                  </button>
+                </div>
+              )}
               {catalog === "all" && <div className="catalog-heading" data-catalog="soundcloud">
                 <h2><i />SoundCloud</h2>
                 <button className="catalog-action" type="button" onClick={() => useSettings.getState().setPref("searchCatalog", "soundcloud")}>{t.showAll}</button>
               </div>}
-              {q.isPending ? <Loading /> : q.isError && !tracks.length ? (
+              {q.isPending || (dedicated && noNative && first?.isPending) ? <Loading /> : q.isError && !tracks.length ? (
                 <ErrorState error={q.error} onRetry={() => void q.refetch()} />
               ) : !tracks.length ? <EmptyState caption={t.noResults} /> : (
                 <TrackList tracks={tracks} source={source} hasMore={q.hasNextPage} loadingMore={q.isFetchingNextPage} onLoadMore={() => void q.fetchNextPage()} label={t.search} />

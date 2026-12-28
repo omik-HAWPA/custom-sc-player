@@ -43,9 +43,9 @@ export function WindowButtons() {
     );
   }
   return (
-    <div className="no-drag flex h-full shrink-0">
+    <div className="window-actions no-drag flex h-full shrink-0">
       {buttons.map((b) => (
-        <button key={b.icon} type="button" aria-label={b.label} title={b.label} onClick={b.action} className={`grid h-full w-12 place-items-center text-muted hover:text-text ${b.danger ? "hover:bg-[var(--blood)] hover:text-white" : "hover:bg-[var(--row-hover)]"}`}>
+        <button key={b.icon} type="button" aria-label={b.label} title={b.label} data-caption={b.icon} onClick={b.action} className={`grid h-full w-12 place-items-center text-muted hover:text-text ${b.danger ? "hover:bg-[var(--blood)] hover:text-white" : "hover:bg-[var(--row-hover)]"}`}>
           <Icon name={b.icon} size={16} />
         </button>
       ))}

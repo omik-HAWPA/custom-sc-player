@@ -25,6 +25,14 @@ export interface User extends UserRef {
 export type Playability = "ok" | "preview" | "blocked" | "drm";
 
 export interface Track {
+  genre?: string;
+  tags?: string[];
+  bpm?: number;
+  key?: string;
+  isrc?: string;
+  album?: string;
+  origin?: string;
+  credit?: string;
   id: number;
   title: string;
   artist: string;
@@ -137,7 +145,11 @@ export interface LyricWord {
  * "own": words the user typed or pasted for this track (kept on this computer); "community": someone's timed words,
  * approved by the moderator on sc player's server
  */
-export type LyricsSource = "lrclib" | "betterlyrics" | "unison" | "own" | "community";
+export type Provider = "lrclib" | "betterlyrics" | "unison" | "community" | "paxsenix" | "deezer" | "netease" | "qq" | "kugou";
+export type LyricsSource = Provider | "own";
+export type SourceOptions = { automatic:boolean; order:Provider[]; off:Provider[]; only:Provider|"auto" };
+export type SourceInfo = SourceOptions & { status:Partial<Record<Provider,string>>; hasKey:boolean; approved:boolean };
+export type LyricRequest = { trackId:number; artist:string; title:string; album?:string; durationMs:number };
 
 /** A Wallpaper Engine wallpaper from the Steam Workshop, looked for on this computer (main/system/steam-wallpaper). */
 export type SteamWallpaper =
@@ -279,7 +291,11 @@ export interface LyricsSyncStatus {
 
 /** A search result when looking for the words by hand. */
 export interface LyricsHit {
-  source: "lrclib" | "unison";
+  source: Provider;
+  preview?:string;
+  match?:number;
+  token?:string;
+  words?:boolean;
   id: number;
   artist: string;
   title: string;

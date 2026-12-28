@@ -22,7 +22,7 @@ function csp(): Plugin {
     "connect-src 'self' https:",
     "font-src 'self' data:",
     "object-src 'none'",
-    "frame-src https://www.youtube.com https://open.spotify.com https://embed.music.apple.com",
+    "frame-src 'self' https://www.youtube.com https://open.spotify.com https://embed.music.apple.com",
     "base-uri 'none'",
     "form-action 'none'",
   ].join("; ");
@@ -35,6 +35,7 @@ function csp(): Plugin {
 
 function shortVersion() {
   const { version } = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
+  if(version.includes("-"))return "v"+version;
   const [major, minor = "0", patch = "0"] = version.split(".");
   return `v${major}${patch !== "0" ? `.${minor}.${patch}` : minor !== "0" ? `.${minor}` : ""}`;
 }
